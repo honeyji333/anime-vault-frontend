@@ -2426,7 +2426,10 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
 
       if (isKapilShow) {
         targetTmdb = 247769;
-        if (ep.number > 13) {
+        if (ep.season_number && ep.episode_in_season) {
+          season = ep.season_number;
+          episode = ep.episode_in_season;
+        } else if (ep.number > 13) {
           season = 2;
           episode = ep.number - 13;
         } else {
