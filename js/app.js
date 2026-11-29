@@ -570,19 +570,8 @@ const WEBSERIES_SERVERS = [
         : `https://vidspark.to/tv/${tmdbId}/${season}/${episode}`
   },
   {
-    id: 'vidcore-tv',
-    name: 'Server 2 (VidCore 4K)',
-    badge: '4K UHD',
-    provider: 'VidCore Ultra HD',
-    audio: ['sub', 'dub', 'hindi'],
-    build: ({ tmdbId, season, episode, isMovie }) =>
-      isMovie
-        ? `https://vidcore.org/embed/movie/${tmdbId}?theme=8b5cf6`
-        : `https://vidcore.org/embed/tv/${tmdbId}/${season}/${episode}?theme=8b5cf6`
-  },
-  {
     id: 'vidsrc-pm',
-    name: 'Server 3 (VidPrime HD)',
+    name: 'Server 2 (VidPrime HD)',
     badge: 'STABLE HD',
     provider: 'VidPrime Global Stream',
     audio: ['sub', 'dub'],
@@ -593,7 +582,7 @@ const WEBSERIES_SERVERS = [
   },
   {
     id: 'hindi-multi-uhd',
-    name: 'Server 4 (VidLink Hindi)',
+    name: 'Server 3 (VidLink Hindi)',
     badge: '🇮🇳 HINDI',
     provider: 'VidLink Multi-Audio Ultra HD',
     audio: ['hindi', 'dub', 'sub'],
@@ -606,7 +595,7 @@ const WEBSERIES_SERVERS = [
   },
   {
     id: 'autoembed-direct',
-    name: 'Server 5 (AutoEmbed)',
+    name: 'Server 4 (AutoEmbed)',
     badge: 'BACKUP HD',
     provider: 'AutoEmbed Direct',
     audio: ['sub', 'dub'],
@@ -2214,19 +2203,19 @@ async function renderAnimeDetail(slug) {
     const rev = localStorage.getItem('anime_player_rev');
     const validAnimeIds = ['animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
     const s = localStorage.getItem('anime_server');
-    if (rev !== '20261125-v2' || !s || !validAnimeIds.includes(s) || s === 'justplay' || s === 'justplay-pahe' || s === 'jutsu' || s === 'vidnest' || s === 'tryembed' || s === 'vidlink-multi' || s === 'autoembed-anime' || s === 'vidcore-anime') {
+    if (rev !== '20261129-v3' || !s || !validAnimeIds.includes(s) || s === 'justplay' || s === 'justplay-pahe' || s === 'jutsu' || s === 'vidnest' || s === 'tryembed' || s === 'vidlink-multi' || s === 'autoembed-anime' || s === 'vidcore-anime') {
       localStorage.setItem('anime_server', 'animeembed');
     }
     const ws = localStorage.getItem('webseries_server');
-    const validWsIds = ['vidspark-tv', 'vidcore-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
-    if (rev !== '20261125-v2' || !ws || !validWsIds.includes(ws)) {
+    const validWsIds = ['vidspark-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
+    if (rev !== '20261129-v3' || !ws || !validWsIds.includes(ws)) {
       localStorage.setItem('webseries_server', 'vidspark-tv');
     }
-    if (rev !== '20261125-v2') {
+    if (rev !== '20261129-v3') {
       if (localStorage.getItem('anime_audio') === 'hindi') {
         localStorage.setItem('anime_audio', 'sub');
       }
-      localStorage.setItem('anime_player_rev', '20261125-v2');
+      localStorage.setItem('anime_player_rev', '20261129-v3');
     }
   } catch (e) {}
 })();
@@ -2828,7 +2817,7 @@ window.setWatchServer = function(serverId) {
   if (serverId === 'hindi-toons' || serverId === 'hindi-multi-uhd') {
     watchState.audio = 'hindi';
     localStorage.setItem('anime_audio', 'hindi');
-  } else if (watchState.audio === 'hindi' && serverId !== 'vidlink-anime' && serverId !== 'vidspark-tv' && serverId !== 'vidcore-tv') {
+  } else if (watchState.audio === 'hindi' && serverId !== 'vidlink-anime' && serverId !== 'vidspark-tv') {
     watchState.audio = 'dub';
     localStorage.setItem('anime_audio', 'dub');
   }
@@ -2843,9 +2832,9 @@ window.setWatchServer = function(serverId) {
     } else if (serverId === 'hindi-toons') {
       noticeText.textContent = 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to Vidstream HD for Japanese/English.';
     } else if (serverId === 'hindi-multi-uhd') {
-      noticeText.textContent = 'Streaming via Server 4 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (VidSpark 4K) or Server 2 (VidCore 4K).';
+      noticeText.textContent = 'Streaming via Server 3 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (VidSpark 4K) or Server 2 (VidPrime HD).';
     } else if (isWebSeries) {
-      noticeText.textContent = 'Streaming via verified multi-provider 4K HD feeds (Server 1: VidSpark 4K, Server 2: VidCore 4K, Server 3: VidPrime HD, Server 4: VidLink Hindi). Switch servers anytime.';
+      noticeText.textContent = 'Streaming via verified multi-provider 4K HD feeds (Server 1: VidSpark 4K, Server 2: VidPrime HD, Server 3: VidLink Hindi, Server 4: AutoEmbed). Switch servers anytime.';
     } else {
       noticeText.textContent = 'Streaming via verified multi-provider HD feeds (Server 1: Vidstream HD, Server 2: MegaCloud HD, Server 3: VidLink PRO, Server 4: VidSpark, Server 5: AnimeStream). Switch servers or SUB/DUB anytime.';
     }
@@ -3194,7 +3183,7 @@ async function renderWatchPage(episodeId) {
       watchState.selectedServer = 'official';
     } else if (isWebSeriesOrLive) {
       const stored = localStorage.getItem('webseries_server');
-      const validWs = ['vidspark-tv', 'vidcore-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
+      const validWs = ['vidspark-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
       const storedAudio = localStorage.getItem('anime_audio');
       const isIndian = isIndianTitle(ep);
       const hasHindi = Boolean(ep.has_hindi_dub || HINDI_DUBBED_SLUGS.has(ep.anime_slug) || isIndian);
@@ -3284,7 +3273,7 @@ async function renderWatchPage(episodeId) {
           <i class="fas fa-circle-info" aria-hidden="true"></i>
           <div>
             <strong>Multi-Server HD Streaming Active</strong>
-            <p>${isWebSeries ? 'Streaming from verified 4K UHD feeds with Multi-Audio & Hindi Dub (VidLink 4K Hindi, VidCore 4K UHD, AutoEmbed PRO, 2Embed Multi-Audio). Safe Shield Zero-Ad active.' : 'Streaming from verified multi-provider HD feeds (Vidstream Ultra HD, MegaCloud HD, VidLink PRO 4K, 2Embed, AnimeStream). Safe Shield Zero-Ad active.'}</p>
+            <p>${isWebSeries ? 'Streaming from verified 4K UHD feeds with Multi-Audio & Hindi Dub (VidSpark 4K, VidPrime HD, VidLink 4K Hindi, AutoEmbed PRO). Safe Shield Zero-Ad active.' : 'Streaming from verified multi-provider HD feeds (Vidstream Ultra HD, MegaCloud HD, VidLink PRO 4K, VidSpark, AnimeStream). Safe Shield Zero-Ad active.'}</p>
           </div>
         </div>`)));
 
