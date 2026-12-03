@@ -2054,10 +2054,11 @@ async function renderAnimeDetail(slug) {
           ${detailSeasonsList.map(s => {
             const thumb = s.poster_image || s.cover_image || s.banner_image || '/images/default-cover.png';
             const titleText = escapeHtml(s.season_title || `Season ${s.season_number}`);
-            const navTarget = `/anime/${s.slug}`;
+            const isSameSlugSeries = s.slug === anime.slug && Boolean(s.first_episode_id);
+            const navTarget = isSameSlugSeries ? `/watch/${s.first_episode_id}` : `/anime/${s.slug}`;
             return `
               <div class="season-card ${s.is_active ? 'active' : ''}" 
-                   onclick="${s.is_active ? '' : `navigateTo('${navTarget}')`}" 
+                   onclick="${(!isSameSlugSeries && s.is_active) ? '' : `navigateTo('${navTarget}')`}" 
                    title="${titleText}">
                 <div class="season-card-thumb" style="background-image: url('${thumb}');"></div>
                 <div class="season-card-overlay"></div>
@@ -2428,6 +2429,9 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
       }
       if (ep.anime_slug === 'scam-1992') {
         targetTmdb = 111188;
+      }
+      if (ep.anime_slug === 'panchayat') {
+        targetTmdb = 101352;
       }
       if (ep.anime_slug === 'dhindora-season-2') {
         targetTmdb = 275204;
@@ -3387,7 +3391,7 @@ async function renderWatchPage(episodeId) {
             </div>
 
             <!-- Next Episode Predicted Alert Banner (AnimeSuge Style) -->
-            ${(ep.status === 'Airing' || ep.anime_status === 'Airing' || ep.anime_slug === 'one-piece') ? `
+            ${(!isWebSeries && (ep.status === 'Airing' || ep.anime_status === 'Airing' || ep.anime_slug === 'one-piece')) ? `
               <div class="watch-prediction-bar" id="watch-prediction-bar">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <i class="fas fa-bullhorn"></i>
