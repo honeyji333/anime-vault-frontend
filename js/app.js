@@ -483,11 +483,11 @@ const ANIME_SERVERS = [
     badge: 'FAST HD',
     provider: 'Vidstream Direct HD (Clean Dialogue Subs)',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio }) => {
+    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = anilistId ? 'ani' : 'mal';
       const id = anilistId || malId || 21;
-      return `/api/player/embed?type=${type}&id=${id}&ep=${episode}&track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `/api/player/embed?type=${type}&id=${id}&ep=${episode}&track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
     }
   },
   {
@@ -496,11 +496,11 @@ const ANIME_SERVERS = [
     badge: 'STABLE HD',
     provider: 'MegaCloud Direct HD',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio }) => {
+    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = malId ? 'mal' : 'ani';
       const id = malId || anilistId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
     }
   },
   {
@@ -509,7 +509,7 @@ const ANIME_SERVERS = [
     badge: '4K UHD',
     provider: 'VidLink Pro Ultra HD (Multi-Audio)',
     audio: ['sub', 'dub', 'hindi'],
-    build: ({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) => {
+    build: ({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio, autoSkip = 0 }) => {
       const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : '';
       if (isMovie) {
         const id = tmdbId || 37854;
@@ -522,7 +522,7 @@ const ANIME_SERVERS = [
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = anilistId ? 'ani' : 'mal';
       const id = anilistId || malId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
     }
   },
   {
@@ -531,14 +531,14 @@ const ANIME_SERVERS = [
     badge: 'MULTI-CDN',
     provider: 'VidSpark / Vidstream Mirror',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, tmdbId, episode, audio, isMovie }) => {
+    build: ({ anilistId, malId, tmdbId, episode, audio, isMovie, autoSkip = 0 }) => {
       if (isMovie && tmdbId) {
         return `https://vidspark.to/movie/${tmdbId}`;
       }
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = malId ? 'mal' : 'ani';
       const id = malId || anilistId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
     }
   },
   {
@@ -547,11 +547,11 @@ const ANIME_SERVERS = [
     badge: 'UHD PRO',
     provider: 'AnimeStream Direct HD Mirror',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio }) => {
+    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = anilistId ? 'ani' : 'mal';
       const id = anilistId || malId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
     }
   }
 ];
@@ -2239,6 +2239,7 @@ let watchState = {
   })(),
   audio: localStorage.getItem('anime_audio') || 'sub',
   autoNext: localStorage.getItem('anime_autonext') === 'true',
+  autoSkip: localStorage.getItem('anime_autoskip') === 'true',
   adShield: localStorage.getItem('anime_adshield') !== 'false',
   theater: false,
   activeRange: [1, 100],
@@ -2506,7 +2507,8 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
           audio,
           animeTitle,
           animeSlug: ep.anime_slug,
-          isMovie
+          isMovie,
+          autoSkip: watchState.autoSkip ? 1 : 0
         });
       } else if (ep.youtube_video_id) {
         url = `https://www.youtube-nocookie.com/embed/${ep.youtube_video_id}?autoplay=1&rel=0&enablejsapi=1`;
@@ -2592,6 +2594,7 @@ function updateWatchIframe() {
 
   frame.onload = () => {
     if (loader) loader.classList.add('hidden');
+    syncIframeAutoSkip(frame);
   };
   setTimeout(() => {
     if (loader) loader.classList.add('hidden');
@@ -2923,17 +2926,76 @@ window.reloadWatchPlayer = function() {
   }
 };
 
+function syncToggleIndicator(checkboxId, indicatorId, isActive) {
+  const input = document.getElementById(checkboxId);
+  if (input && input.checked !== isActive) input.checked = isActive;
+  const indicator = document.getElementById(indicatorId);
+  if (indicator) {
+    indicator.textContent = isActive ? 'ON' : 'OFF';
+    indicator.classList.toggle('active', isActive);
+  }
+}
+
+function isProxiedPlayerFrame(frame) {
+  const src = frame?.getAttribute('src') || '';
+  return src.startsWith('/api/player/embed');
+}
+
+function syncIframeAutoSkip(frame) {
+  if (!isProxiedPlayerFrame(frame)) return false;
+  try {
+    const doc = frame.contentDocument;
+    if (!doc || !doc.location || doc.location.pathname !== '/api/player/embed') return false;
+    const inner = doc.getElementById('auto-skip');
+    if (!inner) return false;
+    if (inner.checked !== watchState.autoSkip) {
+      inner.checked = watchState.autoSkip;
+      inner.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (!inner.__avAutoSkipBound) {
+      inner.__avAutoSkipBound = true;
+      inner.addEventListener('change', () => {
+        if (inner.checked !== watchState.autoSkip) {
+          watchState.autoSkip = inner.checked;
+          localStorage.setItem('anime_autoskip', String(watchState.autoSkip));
+          syncToggleIndicator('autoskip-checkbox', 'autoskip-indicator', watchState.autoSkip);
+        }
+      });
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 window.toggleWatchAutoNext = function() {
   const input = document.getElementById('autonext-checkbox');
   watchState.autoNext = input ? input.checked : !watchState.autoNext;
   localStorage.setItem('anime_autonext', String(watchState.autoNext));
-  const indicator = document.querySelector('.autonext-indicator');
-  if (indicator) {
-    indicator.textContent = watchState.autoNext ? 'ON' : 'OFF';
-    indicator.classList.toggle('active', watchState.autoNext);
-  }
+  syncToggleIndicator('autonext-checkbox', 'autonext-indicator', watchState.autoNext);
   if (!watchState.autoNext) window.cancelAutoNext();
   showToast(watchState.autoNext ? 'Auto-Next enabled: advances when episode ends' : 'Auto-Next disabled', 'info');
+};
+
+window.toggleWatchAutoSkip = function() {
+  const input = document.getElementById('autoskip-checkbox');
+  watchState.autoSkip = input ? input.checked : !watchState.autoSkip;
+  localStorage.setItem('anime_autoskip', String(watchState.autoSkip));
+  syncToggleIndicator('autoskip-checkbox', 'autoskip-indicator', watchState.autoSkip);
+
+  const frame = document.getElementById('watch-iframe');
+  const frameSrc = frame?.getAttribute('src') || '';
+  const syncedInPlace = syncIframeAutoSkip(frame);
+  const supportsUrlParam = frameSrc.includes('autoSkip=');
+  if (!syncedInPlace && supportsUrlParam) {
+    updateWatchIframe();
+  }
+  showToast(
+    watchState.autoSkip
+      ? '⏭️ Auto-Skip enabled: Intro & Outro will skip automatically'
+      : '🎬 Auto-Skip disabled: Watch Intro & Outro or skip manually',
+    'info'
+  );
 };
 
 window.toggleWatchTheater = function() {
@@ -3382,7 +3444,11 @@ async function renderWatchPage(episodeId) {
                 </button>
                 <label class="toggle-switch-label" title="Automatically advance to the next episode when current video ends">
                   <input type="checkbox" id="autonext-checkbox" ${watchState.autoNext ? 'checked' : ''} onchange="toggleWatchAutoNext()">
-                  Auto-Next <span class="autonext-indicator ${watchState.autoNext ? 'active' : ''}">${watchState.autoNext ? 'ON' : 'OFF'}</span>
+                  Auto-Next <span class="autonext-indicator ${watchState.autoNext ? 'active' : ''}" id="autonext-indicator">${watchState.autoNext ? 'ON' : 'OFF'}</span>
+                </label>
+                <label class="toggle-switch-label" title="Automatically skip Intro & Outro (uncheck to watch them or skip manually)">
+                  <input type="checkbox" id="autoskip-checkbox" ${watchState.autoSkip ? 'checked' : ''} onchange="toggleWatchAutoSkip()">
+                  Auto-Skip <span class="autonext-indicator ${watchState.autoSkip ? 'active' : ''}" id="autoskip-indicator">${watchState.autoSkip ? 'ON' : 'OFF'}</span>
                 </label>
                 <button class="player-ctl-btn ${watchState.theater ? 'active' : ''}" id="theater-toggle-btn" onclick="toggleWatchTheater()" title="Theater mode (T)">
                   <i class="fas fa-tv"></i> Theater
@@ -3769,6 +3835,7 @@ async function renderWatchPage(episodeId) {
       frame.removeAttribute('sandbox');
       frame.onload = () => {
         if (loader) loader.classList.add('hidden');
+        syncIframeAutoSkip(frame);
       };
       // Hide loader after maximum 4s in case onload was fired earlier
       setTimeout(() => { if (loader) loader.classList.add('hidden'); }, 4000);

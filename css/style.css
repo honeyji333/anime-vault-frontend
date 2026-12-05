@@ -2389,6 +2389,7 @@ input, select, textarea { font-family: inherit; }
   color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 
 .toggle-switch-label input {
