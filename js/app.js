@@ -481,13 +481,13 @@ const ANIME_SERVERS = [
     id: 'animeembed',
     name: 'Vidstream',
     badge: 'FAST HD',
-    provider: 'Vidstream Direct HD',
+    provider: 'Vidstream Direct HD (Clean Dialogue Subs)',
     audio: ['sub', 'dub'],
     build: ({ anilistId, malId, episode, audio }) => {
       const track = audio === 'sub' ? 'sub' : 'dub';
       const type = anilistId ? 'ani' : 'mal';
       const id = anilistId || malId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=1`;
+      return `/api/player/embed?type=${type}&id=${id}&ep=${episode}&track=${track}&accent=8b5cf6&autoSkip=1`;
     }
   },
   {
@@ -2899,7 +2899,7 @@ window.setWatchAudio = function(audioMode) {
       return;
     }
   } else {
-    showToast('🎙️ DUB Track: English Audio (Subtitles are turned off in Dub by provider).', 'info');
+    showToast('🎙️ DUB Track: English Audio (Use CC in player to toggle subtitles).', 'info');
     if (watchState.selectedServer === 'hindi-toons') {
       setWatchServer('animeembed');
       return;
