@@ -503,9 +503,9 @@ const TOONS_MAX_HINDI_EPS = {
 };
 
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
-const DEFAULT_ANIME_SERVER = 'vidy-anime';
+const DEFAULT_ANIME_SERVER = 'vidnest-anime';
 const DEFAULT_WEBSERIES_SERVER = 'vidy-tv';
-const PLAYER_STORAGE_REV = '20261207-v4';
+const PLAYER_STORAGE_REV = '20261207-v5';
 const LEGACY_SERVER_ALIASES = {
   animeembed: DEFAULT_ANIME_SERVER,
   'animeembed-mal': 'vidnest-anime',
@@ -553,17 +553,9 @@ const ANIME_SERVERS = [
     }
   },
   {
-    id: 'vidy-anime',
-    name: 'Vidy 1080p',
-    badge: 'FAST HD',
-    provider: 'Vidy Direct 1080p (SUB / DUB · Multi-Mirror)',
-    audio: ['sub', 'dub'],
-    build: buildVidyUrl
-  },
-  {
     id: 'vidnest-anime',
     name: 'VidNest HD',
-    badge: 'SUB + SKIP',
+    badge: 'FAST HD',
     provider: 'VidNest Multi-Audio (Dialogue Subs + Skip Intro)',
     audio: ['sub', 'dub'],
     build: buildVidnestUrl
@@ -587,6 +579,14 @@ const ANIME_SERVERS = [
       }
       return buildVidnestUrl(ctx);
     }
+  },
+  {
+    id: 'vidy-anime',
+    name: 'Vidy 1080p',
+    badge: '1080p HD',
+    provider: 'Vidy Direct 1080p (SUB / DUB · Multi-Mirror)',
+    audio: ['sub', 'dub'],
+    build: buildVidyUrl
   },
   {
     id: 'two-embed',
@@ -2915,7 +2915,7 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return `Official stream published by ${ep?.source_name || 'verified partner'}. Audio: ${ep?.audio_language || 'Original'}. Switch to another server anytime.`;
   }
   if (serverId === 'hindi-toons') {
-    return 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to Vidy 1080p for Japanese/English.';
+    return 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to VidNest HD for Japanese/English.';
   }
   if (serverId === 'hindi-multi-uhd') {
     return 'Streaming via Server 3 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (Vidy 1080p) or Server 2 (AutoEmbed 4K).';
@@ -2923,7 +2923,7 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
   if (isWebSeries || isLiveMovie) {
     return 'Streaming via verified multi-provider HD feeds (Server 1: Vidy 1080p, Server 2: AutoEmbed 4K, Server 3: VidLink Hindi, Server 4: VidRift 4K, Server 5: VidZee PRO). Switch servers anytime.';
   }
-  return 'Streaming via verified multi-provider HD feeds (Server 1: Vidy 1080p, Server 2: VidNest HD, Server 3: AutoEmbed PRO, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
+  return 'Streaming via verified multi-provider HD feeds (Server 1: VidNest HD, Server 2: AutoEmbed PRO, Server 3: Vidy 1080p, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
 }
 
 window.setWatchServer = function(serverId) {
