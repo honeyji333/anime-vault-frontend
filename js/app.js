@@ -64,9 +64,26 @@ window.toggleNavDropdown = function(btn, event) {
   }
 };
 
+window.closeAllBookmarkAndWatchlistMenus = function() {
+  document.querySelectorAll('.bookmark-dropdown-wrap.open, .watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
+};
+
 document.addEventListener('click', function(e) {
   if (!e.target.closest('.nav-dropdown')) {
     closeNavDropdowns();
+  }
+  if (!e.target.closest('.bookmark-dropdown-wrap')) {
+    document.querySelectorAll('.bookmark-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
+  }
+  if (!e.target.closest('.watchlist-tab-wrap')) {
+    document.querySelectorAll('.watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
+  }
+});
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    closeNavDropdowns();
+    closeAllBookmarkAndWatchlistMenus();
   }
 });
 
@@ -121,6 +138,16 @@ function markEpisodeWatched(episodeId) {
   }
 }
 
+function unmarkEpisodeWatched(episodeIds) {
+  const idsToRemove = new Set((Array.isArray(episodeIds) ? episodeIds : [episodeIds]).map(Number).filter(Boolean));
+  if (idsToRemove.size === 0) return;
+  const set = getWatchedEpisodesSet();
+  idsToRemove.forEach(id => set.delete(id));
+  try {
+    localStorage.setItem('anime_watched_episodes', JSON.stringify(Array.from(set)));
+  } catch (e) {}
+}
+
 function isEpisodeWatched(episodeId, serverWatchedIds = []) {
   if (!episodeId) return false;
   const numId = Number(episodeId);
@@ -132,46 +159,57 @@ function isEpisodeWatched(episodeId, serverWatchedIds = []) {
 async function syncGuestHistoryToCloud() {
   if (!currentUser) return;
   try {
-    const watchedSet = getWatchedEpisodesSet();
     const guestHistory = JSON.parse(localStorage.getItem('anime_guest_history') || '[]');
     const episodesToSync = [];
     const seenIds = new Set();
 
-    // 1. Add detailed guest history entries
+    // Sync only genuine offline guest watches (never re-upload cloud watched marks)
     for (const item of guestHistory) {
-      if (item && item.episode_id && !seenIds.has(Number(item.episode_id))) {
-        seenIds.add(Number(item.episode_id));
-        const prog = Number(item.progress_seconds) || Number(localStorage.getItem(`anime_prog_${item.episode_id}`) || 0);
+      const epId = Number(item?.episode_id);
+      if (epId && !seenIds.has(epId)) {
+        seenIds.add(epId);
+        const prog = Number(item.progress_seconds) || Number(localStorage.getItem(`anime_prog_${epId}`) || 0);
         episodesToSync.push({
-          episode_id: Number(item.episode_id),
-          progress_seconds: prog
+          episode_id: epId,
+          progress_seconds: prog,
+          watched_at: item.watched_at || null
         });
       }
     }
 
-    // 2. Add any other watched episode IDs from set
-    for (const epId of watchedSet) {
-      const numId = Number(epId);
-      if (numId && !seenIds.has(numId)) {
-        seenIds.add(numId);
-        const prog = Number(localStorage.getItem(`anime_prog_${numId}`) || 0);
-        episodesToSync.push({
-          episode_id: numId,
-          progress_seconds: prog
-        });
-      }
-    }
-
-    // Send batch sync to server
+    // Send batch sync to server and clear queued guest items once merged
     if (episodesToSync.length > 0) {
       const res = await api('/user/history/sync', {
         method: 'POST',
         body: JSON.stringify({ episodes: episodesToSync })
       });
-      if (res?.success && res.synced > 0) {
-        console.log(`[Sync] Merged ${res.synced} offline guest episode(s) to cloud account.`);
+      if (res?.success) {
+        localStorage.removeItem('anime_guest_history');
+        if (res.synced > 0) {
+          console.log(`[Sync] Merged ${res.synced} offline guest episode(s) to cloud account.`);
+        }
       }
     }
+
+    // Flush any pending bookmark action initiated right before login/signup
+    try {
+      const pendingRaw = sessionStorage.getItem('pending_bookmark');
+      if (pendingRaw) {
+        sessionStorage.removeItem('pending_bookmark');
+        const pb = JSON.parse(pendingRaw);
+        if (pb && pb.animeId && pb.status) {
+          await api('/user/watchlist', {
+            method: 'POST',
+            body: JSON.stringify({
+              anime_id: Number(pb.animeId),
+              status: pb.status,
+              ...(pb.episodeId ? { current_episode: Number(pb.episodeId) } : {})
+            })
+          });
+          showToast(`🔖 Saved bookmark as ${getBookmarkLabel(pb.status)}!`, 'success');
+        }
+      }
+    } catch (e) {}
 
     // Two-way sync: Pull user's full cloud history so all watched tick marks light up on any device!
     const cloudRes = await api('/user/history').catch(() => null);
@@ -465,6 +503,43 @@ const TOONS_MAX_HINDI_EPS = {
 };
 
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
+const DEFAULT_ANIME_SERVER = 'vidy-anime';
+const DEFAULT_WEBSERIES_SERVER = 'vidy-tv';
+const PLAYER_STORAGE_REV = '20261207-v4';
+const LEGACY_SERVER_ALIASES = {
+  animeembed: DEFAULT_ANIME_SERVER,
+  'animeembed-mal': 'vidnest-anime',
+  'animeembed-mirror': 'vidzee-anime',
+  'vidspark-tv': DEFAULT_WEBSERIES_SERVER,
+  'vidsrc-pm': 'autoembed-direct'
+};
+
+function buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) {
+  if (isMovie && tmdbId) {
+    return `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`;
+  }
+  if (!anilistId && !malId && tmdbId) {
+    return `https://www.vidy.st/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}?color=8B5CF6`;
+  }
+  const id = anilistId || malId || 21;
+  const dubParam = audio === 'dub' ? '&dub=true' : '';
+  return `https://www.vidy.st/anime/${id}/${episode}?color=8B5CF6${dubParam}`;
+}
+
+function buildVidnestUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) {
+  if (isMovie && tmdbId) {
+    return `https://vidnest.fun/movie/${tmdbId}`;
+  }
+  if (anilistId) {
+    const track = audio === 'dub' ? 'dub' : 'sub';
+    return `https://vidnest.fun/anime/${anilistId}/${episode}/${track}`;
+  }
+  if (tmdbId) {
+    return `https://vidnest.fun/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
+  }
+  return buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio });
+}
+
 const ANIME_SERVERS = [
   {
     id: 'hindi-toons',
@@ -478,80 +553,76 @@ const ANIME_SERVERS = [
     }
   },
   {
-    id: 'animeembed',
-    name: 'Vidstream',
+    id: 'vidy-anime',
+    name: 'Vidy 1080p',
     badge: 'FAST HD',
-    provider: 'Vidstream Direct HD (Clean Dialogue Subs)',
+    provider: 'Vidy Direct 1080p (SUB / DUB · Multi-Mirror)',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
-      const track = audio === 'sub' ? 'sub' : 'dub';
-      const type = anilistId ? 'ani' : 'mal';
-      const id = anilistId || malId || 21;
-      return `/api/player/embed?type=${type}&id=${id}&ep=${episode}&track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
-    }
+    build: buildVidyUrl
   },
   {
-    id: 'animeembed-mal',
-    name: 'MegaCloud',
-    badge: 'STABLE HD',
-    provider: 'MegaCloud Direct HD',
+    id: 'vidnest-anime',
+    name: 'VidNest HD',
+    badge: 'SUB + SKIP',
+    provider: 'VidNest Multi-Audio (Dialogue Subs + Skip Intro)',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
-      const track = audio === 'sub' ? 'sub' : 'dub';
-      const type = malId ? 'mal' : 'ani';
-      const id = malId || anilistId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
-    }
+    build: buildVidnestUrl
   },
   {
     id: 'vidlink-anime',
-    name: 'VidLink PRO',
-    badge: '4K UHD',
-    provider: 'VidLink Pro Ultra HD (Multi-Audio)',
+    name: 'AutoEmbed PRO',
+    badge: '4K MULTI',
+    provider: 'AutoEmbed Multi-CDN (4K / Hindi / Multi-Server)',
     audio: ['sub', 'dub', 'hindi'],
-    build: ({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio, autoSkip = 0 }) => {
-      const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : '';
-      if (isMovie) {
-        const id = tmdbId || 37854;
-        return `https://vidlink.pro/movie/${id}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
+    build: (ctx) => {
+      const { tmdbId, episode, tmdbEpisode, season, isMovie, audio } = ctx;
+      if (isMovie && tmdbId) {
+        if (audio === 'hindi') {
+          return `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false&multi=true&lang=hi`;
+        }
+        return `https://player.autoembed.me/embed/movie/${tmdbId}`;
       }
-      if (tmdbId && audio === 'hindi') {
-        const s = season || 1;
-        return `https://vidlink.pro/tv/${tmdbId}/${s}/${tmdbEpisode || episode}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
+      if (tmdbId) {
+        return `https://player.autoembed.me/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}/`;
       }
-      const track = audio === 'sub' ? 'sub' : 'dub';
-      const type = anilistId ? 'ani' : 'mal';
-      const id = anilistId || malId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
+      return buildVidnestUrl(ctx);
     }
   },
   {
     id: 'two-embed',
-    name: 'VidSpark',
-    badge: 'MULTI-CDN',
-    provider: 'VidSpark / Vidstream Mirror',
+    name: 'VidRift HD',
+    badge: '50+ SUBS',
+    provider: 'VidRift Titan/Lyra (50+ Subtitles & Skip Intro)',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, tmdbId, episode, audio, isMovie, autoSkip = 0 }) => {
+    build: (ctx) => {
+      const { anilistId, tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
       if (isMovie && tmdbId) {
-        return `https://vidspark.to/movie/${tmdbId}`;
+        return `https://embed.vidrift.net/embed/movie/${tmdbId}`;
       }
-      const track = audio === 'sub' ? 'sub' : 'dub';
-      const type = malId ? 'mal' : 'ani';
-      const id = malId || anilistId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
+      if (tmdbId) {
+        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
+      }
+      if (anilistId) {
+        return `https://embed.vidrift.net/embed/anilist/${anilistId}/${episode}`;
+      }
+      return buildVidyUrl(ctx);
     }
   },
   {
-    id: 'animeembed-mirror',
-    name: 'AnimeStream',
-    badge: 'UHD PRO',
-    provider: 'AnimeStream Direct HD Mirror',
+    id: 'vidzee-anime',
+    name: 'VidZee PRO',
+    badge: 'UHD BACKUP',
+    provider: 'VidZee Multi-Subtitle Backup CDN',
     audio: ['sub', 'dub'],
-    build: ({ anilistId, malId, episode, audio, autoSkip = 0 }) => {
-      const track = audio === 'sub' ? 'sub' : 'dub';
-      const type = anilistId ? 'ani' : 'mal';
-      const id = anilistId || malId || 21;
-      return `https://animeembed.com/embed/${type}/${id}/${episode}?track=${track}&accent=8b5cf6&autoSkip=${autoSkip ? 1 : 0}`;
+    build: (ctx) => {
+      const { tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
+      if (isMovie && tmdbId) {
+        return `https://player.vidzee.wtf/embed/movie/${tmdbId}`;
+      }
+      if (tmdbId) {
+        return `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
+      }
+      return buildVidnestUrl(ctx);
     }
   }
 ];
@@ -559,26 +630,26 @@ const ANIME_SERVERS = [
 // Web Series & Movies TMDB streaming providers (Verified Fast Working Servers First)
 const WEBSERIES_SERVERS = [
   {
-    id: 'vidspark-tv',
-    name: 'Server 1 (VidSpark 4K)',
-    badge: 'FAST 4K',
-    provider: 'VidSpark 4K UHD (Recommended — Multi-Server)',
+    id: 'vidy-tv',
+    name: 'Server 1 (Vidy 1080p)',
+    badge: 'FAST HD',
+    provider: 'Vidy Direct 1080p (Recommended — Zero Ads)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
-        ? `https://vidspark.to/movie/${tmdbId}`
-        : `https://vidspark.to/tv/${tmdbId}/${season}/${episode}`
+        ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`
+        : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`
   },
   {
-    id: 'vidsrc-pm',
-    name: 'Server 2 (VidPrime HD)',
-    badge: 'STABLE HD',
-    provider: 'VidPrime Global Stream',
-    audio: ['sub', 'dub'],
+    id: 'autoembed-direct',
+    name: 'Server 2 (AutoEmbed 4K)',
+    badge: 'MULTI-CDN',
+    provider: 'AutoEmbed Multi-Server (4K / Hindi / Sub)',
+    audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
-        ? `https://vidsrc.pm/embed/movie/${tmdbId}`
-        : `https://vidsrc.pm/embed/tv/${tmdbId}/${season}/${episode}`
+        ? `https://player.autoembed.me/embed/movie/${tmdbId}`
+        : `https://player.autoembed.me/embed/tv/${tmdbId}/${season}/${episode}/`
   },
   {
     id: 'hindi-multi-uhd',
@@ -586,7 +657,10 @@ const WEBSERIES_SERVERS = [
     badge: '🇮🇳 HINDI',
     provider: 'VidLink Multi-Audio Ultra HD',
     audio: ['hindi', 'dub', 'sub'],
-    build: ({ tmdbId, season, episode, isMovie, audio }) => {
+    build: ({ tmdbId, season, episode, isMovie, audio, isKapilShow }) => {
+      if (isKapilShow) {
+        return `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`;
+      }
       const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : (audio === 'sub' ? '&multi=true' : '');
       return isMovie
         ? `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`
@@ -594,15 +668,26 @@ const WEBSERIES_SERVERS = [
     }
   },
   {
-    id: 'autoembed-direct',
-    name: 'Server 4 (AutoEmbed)',
+    id: 'vidrift-tv',
+    name: 'Server 4 (VidRift 4K)',
     badge: 'BACKUP HD',
-    provider: 'AutoEmbed Direct',
+    provider: 'VidRift Titan/Lyra Global HD',
     audio: ['sub', 'dub'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
-        ? `https://player.autoembed.me/embed/movie/${tmdbId}`
-        : `https://player.autoembed.me/embed/tv/${tmdbId}/${season}/${episode}/`
+        ? `https://embed.vidrift.net/embed/movie/${tmdbId}`
+        : `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`
+  },
+  {
+    id: 'vidzee-tv',
+    name: 'Server 5 (VidZee PRO)',
+    badge: 'SUBS PRO',
+    provider: 'VidZee Multi-Subtitle Stream',
+    audio: ['sub', 'dub'],
+    build: ({ tmdbId, season, episode, isMovie }) =>
+      isMovie
+        ? `https://player.vidzee.wtf/embed/movie/${tmdbId}`
+        : `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season}/${episode}`
   }
 ];
 
@@ -817,12 +902,17 @@ function renderSkeletonCards(count = 12) {
 // ===== Continue Watching Card (OffAnime Symmetrical 16:9 Card) =====
 function renderContinueWatchingCard(item) {
   const epId = item.target_episode_id || item.current_episode || item.episode_id;
-  const isWebSeries = item.type === 'ONA' || item.anime_type === 'ONA';
+  const isMovie = item.type === 'Movie' || item.anime_type === 'Movie';
+  const isWebSeries = !isMovie && (item.type === 'ONA' || item.anime_type === 'ONA' || item.category === 'series' || item.category === 'kdrama' || item.category === 'cdrama');
   const epNum = item.episode_number || item.episode_in_season || 1;
-  const epLabel = isWebSeries && item.season_number
-    ? `S${item.season_number}:E${epNum}`
-    : `EP ${epNum}`;
-  const epTitle = item.episode_title ? `Episode ${epNum} · ${item.episode_title}` : `Episode ${epNum} · Ready to stream`;
+  const epLabel = isMovie
+    ? 'MOVIE'
+    : (isWebSeries && item.season_number
+      ? `S${item.season_number}:E${epNum}`
+      : `EP ${epNum}`);
+  const epTitle = isMovie
+    ? (item.episode_title || 'Full Movie · Ready to stream')
+    : (item.episode_title ? `Episode ${epNum} · ${item.episode_title}` : `Episode ${epNum} · Ready to stream`);
   const progSec = Number(item.progress_seconds) || Number(localStorage.getItem(`anime_prog_${epId}`) || 0);
   const totalEstSec = (item.episode_duration ? Number(item.episode_duration) * 60 : 0) || (isWebSeries ? 45 * 60 : 24 * 60);
   const pct = Math.min(100, Math.max(progSec > 0 ? 8 : 0, Math.round((progSec / totalEstSec) * 100)));
@@ -2157,9 +2247,7 @@ async function renderAnimeDetail(slug) {
 
             <div class="anime-detail-actions">
               ${anime.episodes?.length > 0 ? `<button class="btn btn-primary btn-lg" onclick="navigateTo('/watch/${anime.episodes[0].id}')"><i class="fas fa-play"></i> ${anime.type === 'Movie' ? 'Watch Movie' : 'Watch Episode 1'}</button>` : ''}
-              <button class="btn btn-secondary btn-lg" id="watchlist-btn" onclick="toggleWatchlist(${anime.id})">
-                <i class="fas fa-bookmark"></i> ${anime.watchlistStatus ? 'In Watchlist' : 'Add to Watchlist'}
-              </button>
+              ${renderBookmarkControl({ animeId: anime.id, currentStatus: anime.watchlistStatus?.status || null, variant: 'detail' })}
               <button class="btn btn-icon ${anime.isFavorite ? 'btn-primary' : ''}" id="fav-btn" onclick="toggleFavorite(${anime.id}, ${anime.isFavorite})" title="Favorite">
                 <i class="fas fa-heart"></i>
               </button>
@@ -2198,25 +2286,33 @@ async function renderAnimeDetail(slug) {
 }
 
 // ===== WATCH PAGE (MULTI-SERVER STREAMING ARCHITECTURE) =====
+function getValidAnimeServerIds() {
+  return ANIME_SERVERS.map(s => s.id).filter(id => id !== 'hindi-toons');
+}
+
+function getValidWebSeriesServerIds() {
+  return WEBSERIES_SERVERS.map(s => s.id);
+}
+
 // Clean up broken/deprecated server selections from localStorage
 (function migrateServerStorage() {
   try {
     const rev = localStorage.getItem('anime_player_rev');
-    const validAnimeIds = ['animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
+    const validAnimeIds = getValidAnimeServerIds();
     const s = localStorage.getItem('anime_server');
-    if (rev !== '20261129-v3' || !s || !validAnimeIds.includes(s) || s === 'justplay' || s === 'justplay-pahe' || s === 'jutsu' || s === 'vidnest' || s === 'tryembed' || s === 'vidlink-multi' || s === 'autoembed-anime' || s === 'vidcore-anime') {
-      localStorage.setItem('anime_server', 'animeembed');
+    if (rev !== PLAYER_STORAGE_REV || !s || !validAnimeIds.includes(s)) {
+      localStorage.setItem('anime_server', DEFAULT_ANIME_SERVER);
     }
     const ws = localStorage.getItem('webseries_server');
-    const validWsIds = ['vidspark-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
-    if (rev !== '20261129-v3' || !ws || !validWsIds.includes(ws)) {
-      localStorage.setItem('webseries_server', 'vidspark-tv');
+    const validWsIds = getValidWebSeriesServerIds();
+    if (rev !== PLAYER_STORAGE_REV || !ws || !validWsIds.includes(ws)) {
+      localStorage.setItem('webseries_server', DEFAULT_WEBSERIES_SERVER);
     }
-    if (rev !== '20261129-v3') {
+    if (rev !== PLAYER_STORAGE_REV) {
       if (localStorage.getItem('anime_audio') === 'hindi') {
         localStorage.setItem('anime_audio', 'sub');
       }
-      localStorage.setItem('anime_player_rev', '20261129-v3');
+      localStorage.setItem('anime_player_rev', PLAYER_STORAGE_REV);
     }
   } catch (e) {}
 })();
@@ -2227,14 +2323,14 @@ let watchState = {
   selectedServer: (function() {
     try {
       const s = localStorage.getItem('anime_server');
-      const validAnimeIds = ['animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
+      const validAnimeIds = getValidAnimeServerIds();
       if (!s || !validAnimeIds.includes(s)) {
-        localStorage.setItem('anime_server', 'animeembed');
-        return 'animeembed';
+        localStorage.setItem('anime_server', DEFAULT_ANIME_SERVER);
+        return DEFAULT_ANIME_SERVER;
       }
       return s;
     } catch (e) {
-      return 'animeembed';
+      return DEFAULT_ANIME_SERVER;
     }
   })(),
   audio: localStorage.getItem('anime_audio') || 'sub',
@@ -2451,7 +2547,7 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
         else { season = 8; episode = n - 67; }
       }
 
-      url = s.build({ tmdbId: targetTmdb, season, episode, isMovie: isLiveMovie, audio });
+      url = s.build({ tmdbId: targetTmdb, season, episode, isMovie: isLiveMovie, audio, isKapilShow });
     } else {
       let anilistId = ep.anilist_id || (ep.anime_slug === 'one-piece' ? 21 : null);
       let malId = ep.mal_id || (ep.anime_slug === 'one-piece' ? 21 : null);
@@ -2814,46 +2910,53 @@ window.scrollDetailSeasonsSlider = function(dir) {
   }
 };
 
+function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
+  if (serverId === 'official') {
+    return `Official stream published by ${ep?.source_name || 'verified partner'}. Audio: ${ep?.audio_language || 'Original'}. Switch to another server anytime.`;
+  }
+  if (serverId === 'hindi-toons') {
+    return 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to Vidy 1080p for Japanese/English.';
+  }
+  if (serverId === 'hindi-multi-uhd') {
+    return 'Streaming via Server 3 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (Vidy 1080p) or Server 2 (AutoEmbed 4K).';
+  }
+  if (isWebSeries || isLiveMovie) {
+    return 'Streaming via verified multi-provider HD feeds (Server 1: Vidy 1080p, Server 2: AutoEmbed 4K, Server 3: VidLink Hindi, Server 4: VidRift 4K, Server 5: VidZee PRO). Switch servers anytime.';
+  }
+  return 'Streaming via verified multi-provider HD feeds (Server 1: Vidy 1080p, Server 2: VidNest HD, Server 3: AutoEmbed PRO, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
+}
+
 window.setWatchServer = function(serverId) {
-  watchState.selectedServer = serverId;
+  const resolvedId = LEGACY_SERVER_ALIASES[serverId] || serverId;
+  watchState.selectedServer = resolvedId;
   const isAnimeEp = watchState.ep?.category === 'anime' || Boolean(watchState.ep?.anilist_id);
   const isWebSeries = !isAnimeEp && (watchState.ep?.anime_type === 'ONA' || watchState.ep?.category === 'series' || watchState.ep?.category === 'kdrama' || watchState.ep?.category === 'cdrama' || watchState.ep?.category === 'drama' || watchState.ep?.category === 'live_action' || watchState.ep?.anime_type === 'Movie');
-  if (serverId !== 'official' && serverId !== 'hindi-toons') {
-    localStorage.setItem(isWebSeries ? 'webseries_server' : 'anime_server', serverId);
+  if (resolvedId !== 'official' && resolvedId !== 'hindi-toons') {
+    localStorage.setItem(isWebSeries ? 'webseries_server' : 'anime_server', resolvedId);
   }
-  if (serverId === 'hindi-toons' || serverId === 'hindi-multi-uhd') {
+  if (resolvedId === 'hindi-toons' || resolvedId === 'hindi-multi-uhd') {
     watchState.audio = 'hindi';
     localStorage.setItem('anime_audio', 'hindi');
-  } else if (watchState.audio === 'hindi' && serverId !== 'vidlink-anime' && serverId !== 'vidspark-tv') {
+  } else if (watchState.audio === 'hindi' && resolvedId !== 'vidlink-anime' && resolvedId !== 'vidy-tv' && resolvedId !== 'autoembed-direct') {
     watchState.audio = 'dub';
     localStorage.setItem('anime_audio', 'dub');
   }
   document.querySelectorAll('.server-chip-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.server === serverId);
+    b.classList.toggle('active', b.dataset.server === resolvedId);
   });
   renderWatchAudioSelector();
   const noticeText = document.getElementById('server-notice-text');
   if (noticeText && watchState.ep) {
-    if (serverId === 'official') {
-      noticeText.textContent = `Official stream published by ${watchState.ep.source_name || 'verified partner'}. Audio: ${watchState.ep.audio_language || 'Original'}. Switch to another server anytime.`;
-    } else if (serverId === 'hindi-toons') {
-      noticeText.textContent = 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to Vidstream HD for Japanese/English.';
-    } else if (serverId === 'hindi-multi-uhd') {
-      noticeText.textContent = 'Streaming via Server 3 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (VidSpark 4K) or Server 2 (VidPrime HD).';
-    } else if (isWebSeries) {
-      noticeText.textContent = 'Streaming via verified multi-provider 4K HD feeds (Server 1: VidSpark 4K, Server 2: VidPrime HD, Server 3: VidLink Hindi, Server 4: AutoEmbed). Switch servers anytime.';
-    } else {
-      noticeText.textContent = 'Streaming via verified multi-provider HD feeds (Server 1: Vidstream HD, Server 2: MegaCloud HD, Server 3: VidLink PRO, Server 4: VidSpark, Server 5: AnimeStream). Switch servers or SUB/DUB anytime.';
-    }
+    noticeText.textContent = buildServerNoticeText(resolvedId, watchState.ep, isWebSeries, watchState.ep?.category === 'live_action' || watchState.ep?.anime_type === 'Movie');
   }
   const tipBanner = document.querySelector('.stream-tip-banner strong');
   if (tipBanner && watchState.ep) {
-    if (serverId === 'official') {
+    if (resolvedId === 'official') {
       tipBanner.textContent = 'Official Stream (Verified)';
     } else {
       const list = isWebSeries ? WEBSERIES_SERVERS : ANIME_SERVERS;
-      const current = list.find(s => s.id === serverId);
-      if (current) tipBanner.textContent = current ? current.name : serverId;
+      const current = list.find(s => s.id === resolvedId);
+      if (current) tipBanner.textContent = current.name;
     }
   }
   updateWatchIframe();
@@ -2875,7 +2978,7 @@ window.setWatchAudio = function(audioMode) {
   if (audioMode === 'hindi') {
     showToast('🇮🇳 Hindi Dub selected! Loading Ultra HD 4K/1080p stream.', 'success');
     if (isWebSeriesOrLive) {
-      setWatchServer('hindi-multi-uhd');
+      setWatchServer(isKapilShow ? DEFAULT_WEBSERIES_SERVER : 'hindi-multi-uhd');
       return;
     }
     const slug = watchState.ep?.anime_slug;
@@ -2887,7 +2990,7 @@ window.setWatchAudio = function(audioMode) {
         setWatchServer('hindi-toons');
         return;
       } else {
-        showToast(`Episodes 1–${maxEp} available in Hindi Dub. Switching to VidLink PRO Multi-Audio HD.`, 'info');
+        showToast(`Episodes 1–${maxEp} available in Hindi Dub. Switching to AutoEmbed PRO Multi-Audio.`, 'info');
         setWatchServer('vidlink-anime');
         return;
       }
@@ -2898,13 +3001,13 @@ window.setWatchAudio = function(audioMode) {
   } else if (audioMode === 'sub') {
     showToast('💬 SUB Track: Japanese/Original Audio with English Subtitles.', 'info');
     if (watchState.selectedServer === 'hindi-toons') {
-      setWatchServer('animeembed');
+      setWatchServer(DEFAULT_ANIME_SERVER);
       return;
     }
   } else {
     showToast('🎙️ DUB Track: English Audio (Use CC in player to toggle subtitles).', 'info');
     if (watchState.selectedServer === 'hindi-toons') {
-      setWatchServer('animeembed');
+      setWatchServer(DEFAULT_ANIME_SERVER);
       return;
     }
   }
@@ -3184,15 +3287,17 @@ async function renderWatchPage(episodeId) {
       };
       localStorage.setItem('anime_recent_watch', JSON.stringify(recentWatch));
 
-      let guestHist = JSON.parse(localStorage.getItem('anime_guest_history') || '[]');
-      guestHist = guestHist.filter(h => h.episode_id !== ep.id);
-      guestHist.unshift({
-        episode_id: ep.id,
-        anime_id: ep.anime_id,
-        progress_seconds: savedProg,
-        watched_at: new Date().toISOString()
-      });
-      localStorage.setItem('anime_guest_history', JSON.stringify(guestHist.slice(0, 50)));
+      if (!currentUser) {
+        let guestHist = JSON.parse(localStorage.getItem('anime_guest_history') || '[]');
+        guestHist = guestHist.filter(h => h.episode_id !== ep.id);
+        guestHist.unshift({
+          episode_id: ep.id,
+          anime_id: ep.anime_id,
+          progress_seconds: savedProg,
+          watched_at: new Date().toISOString()
+        });
+        localStorage.setItem('anime_guest_history', JSON.stringify(guestHist.slice(0, 50)));
+      }
     } catch (e) {}
 
     // Record user history & auto-resume for logged-in users
@@ -3245,35 +3350,36 @@ async function renderWatchPage(episodeId) {
     }
 
     // Determine default selected server (always default to verified fast direct servers; users can switch servers or Hindi anytime)
+    const validWs = getValidWebSeriesServerIds();
+    const validAn = getValidAnimeServerIds();
     if (officialVideoId && !isLiveMovie) {
       watchState.selectedServer = 'official';
     } else if (isWebSeriesOrLive) {
       const stored = localStorage.getItem('webseries_server');
-      const validWs = ['vidspark-tv', 'vidsrc-pm', 'hindi-multi-uhd', 'autoembed-direct'];
       const storedAudio = localStorage.getItem('anime_audio');
       const isIndian = isIndianTitle(ep);
       const hasHindi = Boolean(ep.has_hindi_dub || HINDI_DUBBED_SLUGS.has(ep.anime_slug) || isIndian);
 
-      watchState.selectedServer = (stored && validWs.includes(stored) && serversList.some(s => s.id === stored)) ? stored : 'vidspark-tv';
+      watchState.selectedServer = (stored && validWs.includes(stored) && serversList.some(s => s.id === stored)) ? stored : DEFAULT_WEBSERIES_SERVER;
       if (storedAudio && (storedAudio !== 'hindi' || hasHindi)) watchState.audio = storedAudio;
       else if (isIndian && !storedAudio) watchState.audio = 'hindi';
       else if (watchState.audio === 'hindi' && !hasHindi) watchState.audio = 'sub';
     } else {
+      const pickStoredAnimeServer = () => {
+        const stored = localStorage.getItem('anime_server');
+        return (stored && validAn.includes(stored) && serversList.some(s => s.id === stored)) ? stored : DEFAULT_ANIME_SERVER;
+      };
       if (hasToonsHindi) {
         const storedAudio = localStorage.getItem('anime_audio');
         if (storedAudio === 'hindi') {
           watchState.selectedServer = 'hindi-toons';
           watchState.audio = 'hindi';
         } else {
-          const stored = localStorage.getItem('anime_server');
-          const validAn = ['hindi-toons', 'animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
-          watchState.selectedServer = (stored && validAn.includes(stored) && serversList.some(s => s.id === stored) && stored !== 'hindi-toons') ? stored : 'animeembed';
+          watchState.selectedServer = pickStoredAnimeServer();
           if (watchState.audio === 'hindi') watchState.audio = 'sub';
         }
       } else if (isPastHindiBatch) {
-        const stored = localStorage.getItem('anime_server');
-        const validAn = ['hindi-toons', 'animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
-        watchState.selectedServer = (stored && validAn.includes(stored) && serversList.some(s => s.id === stored) && stored !== 'hindi-toons') ? stored : 'animeembed';
+        watchState.selectedServer = pickStoredAnimeServer();
         if (watchState.audio === 'hindi') {
           watchState.audio = 'dub';
         }
@@ -3281,11 +3387,9 @@ async function renderWatchPage(episodeId) {
         const storedAudio = localStorage.getItem('anime_audio');
         if (storedAudio === 'hindi' && (ep.has_hindi_dub || HINDI_DUBBED_SLUGS.has(ep.anime_slug))) {
           watchState.audio = 'hindi';
-          watchState.selectedServer = ep.tmdb_id ? 'vidlink-anime' : 'animeembed';
+          watchState.selectedServer = ep.tmdb_id ? 'vidlink-anime' : DEFAULT_ANIME_SERVER;
         } else {
-          const stored = localStorage.getItem('anime_server');
-          const validAn = ['hindi-toons', 'animeembed', 'animeembed-mal', 'vidlink-anime', 'two-embed', 'animeembed-mirror'];
-          watchState.selectedServer = (stored && validAn.includes(stored) && serversList.some(s => s.id === stored) && stored !== 'hindi-toons') ? stored : 'animeembed';
+          watchState.selectedServer = pickStoredAnimeServer();
           if (watchState.audio === 'hindi') {
             watchState.audio = 'sub';
           }
@@ -3433,6 +3537,7 @@ async function renderWatchPage(episodeId) {
                 <button class="player-ctl-btn" id="light-toggle-btn" onclick="toggleWatchFocusLight()" title="Turn off light (Cinema Focus / L)">
                   <i class="far fa-lightbulb"></i> Light
                 </button>
+                ${renderBookmarkControl({ animeId: ep.anime_id, episodeId: ep.id, currentStatus: ep.watchlistStatus?.status || null, variant: 'watch' })}
               </div>
 
               <div class="watch-ctl-group">
@@ -3512,13 +3617,7 @@ async function renderWatchPage(episodeId) {
               <div class="server-notice">
                 <i class="fas fa-circle-info"></i>
                 <span id="server-notice-text">
-                  ${watchState.selectedServer === 'official'
-                    ? `Official stream published by ${ep.source_name || 'verified partner'}. Audio: ${ep.audio_language || 'Original'}. Switch to Server 1-5 for multi-server playback.`
-                    : (isLiveMovie
-                        ? 'Streaming Movie via verified multi-provider HD feeds (Server 1: Vidsrc HD, Server 2: VidLink Pro, Server 3: Vidsrc CC, Server 4: 2Embed). Switch servers anytime.'
-                        : (isWebSeries
-                            ? 'Streaming Series via verified multi-provider HD feeds (Server 1: Vidsrc HD, Server 2: VidLink Pro, Server 3: Vidsrc CC, Server 4: 2Embed). Switch servers anytime.'
-                            : 'Streaming via verified multi-provider HD feeds (Server 1: Vidstream HD, Server 2: MegaCloud HD, Server 3: VidLink PRO, Server 4: 2Embed, Server 5: AnimeStream). Switch servers or SUB/DUB anytime.'))}
+                  ${buildServerNoticeText(watchState.selectedServer, ep, isWebSeries, isLiveMovie)}
                 </span>
                 <span style="margin-left:12px;opacity:0.85;display:inline-block;margin-top:4px;"><kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">N</kbd> Next Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">P</kbd> Prev Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">T</kbd> Theater · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">R</kbd> Reload</span>
               </div>
@@ -3980,54 +4079,440 @@ async function renderProfilePage() {
   }
 }
 
-// ===== WATCHLIST PAGE =====
+// ===== BOOKMARK STATUS MENU & HELPERS =====
+const BOOKMARK_STATUSES = [
+  { value: 'watching', label: 'Watching', icon: 'fa-play' },
+  { value: 'on_hold', label: 'On-Hold', icon: 'fa-pause' },
+  { value: 'plan_to_watch', label: 'Planned', icon: 'fa-clock' },
+  { value: 'completed', label: 'Watched', icon: 'fa-check' },
+  { value: 'dropped', label: 'Dropped', icon: 'fa-ban' }
+];
+
+function getBookmarkLabel(status) {
+  return BOOKMARK_STATUSES.find(s => s.value === status)?.label || 'Add Bookmark';
+}
+
+function buildBookmarkInnerMarkup(animeId, currentStatus, episodeId, variant) {
+  const isWatch = variant === 'watch';
+  const epArg = episodeId ? Number(episodeId) : 'null';
+  const isBookmarked = Boolean(currentStatus);
+  const label = isBookmarked ? getBookmarkLabel(currentStatus) : 'Add Bookmark';
+  const btnClass = isWatch
+    ? `player-ctl-btn bookmark-ctl-btn ${isBookmarked ? 'active' : ''}`
+    : `btn ${isBookmarked ? 'btn-primary' : 'btn-secondary'} btn-lg bookmark-ctl-btn`;
+
+  return `
+    <button type="button" class="${btnClass}" onclick="toggleBookmarkMenu(this, event)" aria-haspopup="true" aria-expanded="false" title="Add Bookmark / Watchlist Status">
+      <i class="${isBookmarked ? 'fas' : 'far'} fa-bookmark"></i>
+      <span class="bookmark-btn-label">${escapeHtml(label)}</span>
+    </button>
+    <div class="bookmark-dropdown-menu" role="menu">
+      ${BOOKMARK_STATUSES.map(opt => `
+        <button type="button" class="bookmark-option ${currentStatus === opt.value ? 'active' : ''}" data-status="${opt.value}" role="menuitem" onclick="setBookmarkStatus(${animeId}, '${opt.value}', ${epArg}, event)">
+          <span>${opt.label}</span>
+          ${currentStatus === opt.value ? '<i class="fas fa-check"></i>' : ''}
+        </button>
+      `).join('')}
+      ${isBookmarked ? `
+        <div class="bookmark-divider"></div>
+        <button type="button" class="bookmark-option bookmark-remove" role="menuitem" onclick="removeBookmark(${animeId}, event)">
+          <span>Remove Bookmark</span>
+          <i class="fas fa-trash-can"></i>
+        </button>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderBookmarkControl({ animeId, episodeId = null, currentStatus = null, variant = 'watch' }) {
+  const epAttr = episodeId ? `data-episode-id="${Number(episodeId)}"` : '';
+  return `
+    <div class="bookmark-dropdown-wrap" data-anime-id="${Number(animeId)}" data-variant="${variant}" ${epAttr}>
+      ${buildBookmarkInnerMarkup(Number(animeId), currentStatus, episodeId, variant)}
+    </div>
+  `;
+}
+
+function refreshBookmarkControls(animeId, newStatus) {
+  document.querySelectorAll(`.bookmark-dropdown-wrap[data-anime-id="${Number(animeId)}"]`).forEach(wrap => {
+    const variant = wrap.dataset.variant || 'watch';
+    const epId = wrap.dataset.episodeId ? Number(wrap.dataset.episodeId) : null;
+    wrap.innerHTML = buildBookmarkInnerMarkup(Number(animeId), newStatus, epId, variant);
+    wrap.classList.remove('open');
+  });
+}
+
+window.clampDropdownToViewport = function(wrap, menuSelector) {
+  const menu = wrap?.querySelector(menuSelector);
+  if (!wrap || !menu) return;
+  menu.style.left = '0px';
+  menu.style.right = 'auto';
+  const wr = wrap.getBoundingClientRect();
+  const mr = menu.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const margin = 12;
+  const maxRight = vw - margin;
+  if (wr.left + mr.width > maxRight) {
+    if (wr.right - mr.width >= margin) {
+      menu.style.left = 'auto';
+      menu.style.right = '0px';
+    } else {
+      const shift = Math.max(margin - wr.left, maxRight - (wr.left + mr.width));
+      menu.style.left = `${Math.round(shift)}px`;
+    }
+  } else if (wr.left < margin) {
+    menu.style.left = `${Math.round(margin - wr.left)}px`;
+  }
+};
+
+window.toggleBookmarkMenu = function(btn, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const wrap = btn?.closest('.bookmark-dropdown-wrap');
+  if (!wrap) return;
+  const wasOpen = wrap.classList.contains('open');
+  closeNavDropdowns();
+  closeAllBookmarkAndWatchlistMenus();
+  if (!wasOpen) {
+    wrap.classList.add('open');
+    clampDropdownToViewport(wrap, '.bookmark-dropdown-menu');
+    btn.setAttribute('aria-expanded', 'true');
+  } else {
+    btn.setAttribute('aria-expanded', 'false');
+  }
+};
+
+window.setBookmarkStatus = async function(animeId, status, episodeId = null, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  closeAllBookmarkAndWatchlistMenus();
+  const label = getBookmarkLabel(status);
+
+  if (!currentUser) {
+    try {
+      sessionStorage.setItem('pending_bookmark', JSON.stringify({ animeId: Number(animeId), status, episodeId }));
+    } catch (e) {}
+    showToast(`Sign in to save as "${label}"`, 'info');
+    openAuthModal('login');
+    return;
+  }
+
+  try {
+    const payload = { anime_id: Number(animeId), status };
+    if (episodeId) payload.current_episode = Number(episodeId);
+    const res = await api('/user/watchlist', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const savedStatus = res?.data?.status || status;
+    if (watchState.ep && Number(watchState.ep.anime_id) === Number(animeId)) {
+      watchState.ep.watchlistStatus = { ...(watchState.ep.watchlistStatus || {}), id: res?.data?.id, status: savedStatus };
+    }
+    if (currentDetailAnime && Number(currentDetailAnime.id) === Number(animeId)) {
+      currentDetailAnime.watchlistStatus = { ...(currentDetailAnime.watchlistStatus || {}), id: res?.data?.id, status: savedStatus };
+    }
+    refreshBookmarkControls(animeId, savedStatus);
+    showToast(`🔖 Saved to Watchlist (${getBookmarkLabel(savedStatus)})`, 'success');
+  } catch (err) {
+    showToast(err.message || 'Failed to update bookmark', 'error');
+  }
+};
+
+window.removeBookmark = async function(animeId, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  closeAllBookmarkAndWatchlistMenus();
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  try {
+    await api(`/user/watchlist/by-anime/${Number(animeId)}`, { method: 'DELETE' });
+    if (watchState.ep && Number(watchState.ep.anime_id) === Number(animeId)) {
+      watchState.ep.watchlistStatus = null;
+    }
+    if (currentDetailAnime && Number(currentDetailAnime.id) === Number(animeId)) {
+      currentDetailAnime.watchlistStatus = null;
+    }
+    refreshBookmarkControls(animeId, null);
+    showToast('Removed from Watchlist', 'info');
+  } catch (err) {
+    showToast(err.message || 'Failed to remove bookmark', 'error');
+  }
+};
+
+// ===== WATCHLIST PAGE (3 SECTIONS + GENRE-STYLE DROPDOWN) =====
+const WATCHLIST_STATUS_TABS = [
+  { status: '', label: 'All' },
+  { status: 'watching', label: 'Watching' },
+  { status: 'completed', label: 'Completed' },
+  { status: 'plan_to_watch', label: 'Plan to Watch' },
+  { status: 'on_hold', label: 'On Hold' },
+  { status: 'dropped', label: 'Dropped' }
+];
+
+const WATCHLIST_SECTIONS = [
+  { key: 'anime', label: 'Anime', icon: 'fa-dragon', browsePath: '/browse?category=anime' },
+  { key: 'movies', label: 'Movies', icon: 'fa-film', browsePath: '/browse?category=movie&type=Movie' },
+  { key: 'webseries', label: 'Web Series', icon: 'fa-tv', browsePath: '/browse?category=series' }
+];
+
+let watchlistFilterState = { status: '', category: 'all' };
+let watchlistAllItems = [];
+
+function classifyWatchlistCategory(item) {
+  const cat = String(item?.category || '').toLowerCase();
+  const type = String(item?.type || item?.anime_type || '');
+  if (cat === 'series' || cat === 'kdrama' || cat === 'cdrama' || cat === 'drama' || (cat !== 'anime' && type === 'ONA')) {
+    return 'webseries';
+  }
+  if (cat === 'live_action' || (cat !== 'anime' && !item?.anilist_id && (type === 'Movie' || type === 'AnimeMovie'))) {
+    return 'movies';
+  }
+  return 'anime';
+}
+
+function getWatchlistBuckets(status) {
+  const scoped = status ? watchlistAllItems.filter(item => item.status === status) : watchlistAllItems;
+  const buckets = { anime: [], movies: [], webseries: [] };
+  scoped.forEach(item => {
+    buckets[classifyWatchlistCategory(item)].push(item);
+  });
+  return { scoped, buckets };
+}
+
+function updateWatchlistTabMenus() {
+  WATCHLIST_STATUS_TABS.forEach(tab => {
+    const wrap = document.querySelector(`.watchlist-tab-wrap[data-status="${tab.status}"]`);
+    if (!wrap) return;
+    const { scoped, buckets } = getWatchlistBuckets(tab.status);
+    const counts = {
+      all: scoped.length,
+      anime: buckets.anime.length,
+      movies: buckets.movies.length,
+      webseries: buckets.webseries.length
+    };
+    wrap.querySelectorAll('.watchlist-dropdown-item').forEach(btn => {
+      const cat = btn.dataset.category;
+      const countEl = btn.querySelector('.wl-drop-count');
+      if (countEl && cat in counts) countEl.textContent = String(counts[cat]);
+      const isSelected = watchlistFilterState.status === tab.status && watchlistFilterState.category === cat;
+      btn.classList.toggle('active', isSelected);
+    });
+    const subTag = wrap.querySelector('.wl-tab-cat-tag');
+    if (subTag) {
+      const isActiveTab = watchlistFilterState.status === tab.status && watchlistFilterState.category !== 'all';
+      if (isActiveTab) {
+        const sec = WATCHLIST_SECTIONS.find(s => s.key === watchlistFilterState.category);
+        subTag.textContent = `· ${sec ? sec.label : ''}`;
+        subTag.style.display = 'inline';
+      } else {
+        subTag.textContent = '';
+        subTag.style.display = 'none';
+      }
+    }
+  });
+}
+
+window.toggleWatchlistTabDropdown = function(event, status) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const wrap = document.querySelector(`.watchlist-tab-wrap[data-status="${status}"]`);
+  if (!wrap) return;
+  const wasOpen = wrap.classList.contains('open');
+  closeAllBookmarkAndWatchlistMenus();
+  if (!wasOpen) {
+    wrap.classList.add('open');
+    clampDropdownToViewport(wrap, '.watchlist-dropdown-menu');
+  }
+};
+
+window.onWatchlistTabClick = function(event, status) {
+  if (event?.target?.closest('.watchlist-tab-chevron')) {
+    window.toggleWatchlistTabDropdown(event, status);
+    return;
+  }
+  const wrap = event?.currentTarget?.closest('.watchlist-tab-wrap');
+  const isSameActiveTab = watchlistFilterState.status === status && watchlistFilterState.category === 'all';
+  if (window.innerWidth <= 768 && wrap) {
+    const wasOpen = wrap.classList.contains('open');
+    closeAllBookmarkAndWatchlistMenus();
+    if (!wasOpen) {
+      wrap.classList.add('open');
+      clampDropdownToViewport(wrap, '.watchlist-dropdown-menu');
+      filterWatchlist(status, 'all');
+      return;
+    }
+  } else if (isSameActiveTab && wrap) {
+    const nowOpen = wrap.classList.toggle('open');
+    if (nowOpen) clampDropdownToViewport(wrap, '.watchlist-dropdown-menu');
+    return;
+  }
+  closeAllBookmarkAndWatchlistMenus();
+  filterWatchlist(status, 'all');
+};
+
+window.selectWatchlistFilter = function(status, category, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  closeAllBookmarkAndWatchlistMenus();
+  filterWatchlist(status, category);
+};
+
+window.scrollWatchlistSlider = function(sectionKey, direction) {
+  const track = document.getElementById(`watchlist-slider-${sectionKey}`);
+  if (!track) return;
+  const distance = Math.max(260, Math.round(track.clientWidth * 0.78)) * direction;
+  track.scrollBy({ left: distance, behavior: 'smooth' });
+};
+
+function renderWatchlistSectionBlock(sec, items, isWatchingTab, showOnlyBtn) {
+  const cardClass = isWatchingTab ? 'watchlist-slide-wide' : 'watchlist-slide-poster';
+  const cardsHtml = items.length > 0
+    ? items.map(item => `<div class="${cardClass}">${isWatchingTab ? renderContinueWatchingCard(item) : renderAnimeCard(item)}</div>`).join('')
+    : `
+      <div class="watchlist-section-empty">
+        <i class="fas ${sec.icon}"></i>
+        <span>No ${sec.label} saved in this section yet</span>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="navigateTo('${sec.browsePath}')">Browse ${sec.label}</button>
+      </div>
+    `;
+
+  return `
+    <section class="watchlist-slider-section" data-section="${sec.key}">
+      <div class="watchlist-slider-header">
+        <div class="watchlist-slider-title-group">
+          <i class="fas ${sec.icon}"></i>
+          <h3>${sec.label}</h3>
+          <span class="watchlist-section-count">${items.length}</span>
+        </div>
+        <div class="watchlist-slider-actions">
+          ${showOnlyBtn ? `<button type="button" class="watchlist-only-btn" onclick="filterWatchlist('${watchlistFilterState.status}', '${sec.key}')">Focus ${sec.label}</button>` : `<button type="button" class="watchlist-only-btn" onclick="filterWatchlist('${watchlistFilterState.status}', 'all')"><i class="fas fa-arrow-left"></i> All 3 Sections</button>`}
+          ${items.length > 1 ? `
+            <div class="seasons-nav-arrows">
+              <button type="button" class="season-nav-arrow" onclick="scrollWatchlistSlider('${sec.key}', -1)" aria-label="Scroll ${sec.label} left"><i class="fas fa-chevron-left"></i></button>
+              <button type="button" class="season-nav-arrow" onclick="scrollWatchlistSlider('${sec.key}', 1)" aria-label="Scroll ${sec.label} right"><i class="fas fa-chevron-right"></i></button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+      <div class="watchlist-slider-track ${items.length === 0 ? 'is-empty' : ''}" id="watchlist-slider-${sec.key}">
+        ${cardsHtml}
+      </div>
+    </section>
+  `;
+}
+
+function renderWatchlistSections() {
+  const { status, category } = watchlistFilterState;
+  const { scoped, buckets } = getWatchlistBuckets(status);
+  updateWatchlistTabMenus();
+
+  const pillsEl = document.getElementById('watchlist-category-pills');
+  if (pillsEl) {
+    pillsEl.innerHTML = `
+      <button type="button" class="wl-cat-pill ${category === 'all' ? 'active' : ''}" data-category="all" onclick="filterWatchlist('${status}', 'all')">
+        All Sections <span>${scoped.length}</span>
+      </button>
+      ${WATCHLIST_SECTIONS.map(sec => `
+        <button type="button" class="wl-cat-pill ${category === sec.key ? 'active' : ''}" data-category="${sec.key}" onclick="filterWatchlist('${status}', '${sec.key}')">
+          <i class="fas ${sec.icon}"></i> ${sec.label} <span>${buckets[sec.key].length}</span>
+        </button>
+      `).join('')}
+    `;
+  }
+
+  const root = document.getElementById('watchlist-sections-root');
+  if (!root) return;
+
+  const isWatchingTab = status === 'watching';
+  if (scoped.length === 0 && category === 'all') {
+    root.innerHTML = `<div class="empty-state"><i class="fas fa-bookmark"></i><h3>No titles in this status yet</h3><p>Use <strong>Add Bookmark</strong> while watching or on any detail page to organize your Watchlist!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Catalog</button></div>`;
+    return;
+  }
+
+  if (category === 'all') {
+    root.innerHTML = WATCHLIST_SECTIONS
+      .map(sec => renderWatchlistSectionBlock(sec, buckets[sec.key], isWatchingTab, true))
+      .join('');
+    return;
+  }
+
+  const chosen = WATCHLIST_SECTIONS.find(s => s.key === category) || WATCHLIST_SECTIONS[0];
+  root.innerHTML = renderWatchlistSectionBlock(chosen, buckets[chosen.key] || [], isWatchingTab, false);
+}
+
 async function renderWatchlistPage() {
   if (!currentUser) { openAuthModal('login'); navigateTo('/'); return; }
 
+  watchlistFilterState = { status: '', category: 'all' };
   const app = document.getElementById('app');
   app.innerHTML = `
     <div class="profile-page">
       <div class="browse-header"><h1><i class="fas fa-bookmark"></i> My Watchlist</h1></div>
-      <div class="watchlist-tabs">
-        <button class="watchlist-tab active" onclick="filterWatchlist('')" data-status="">All</button>
-        <button class="watchlist-tab" onclick="filterWatchlist('watching')" data-status="watching">Watching</button>
-        <button class="watchlist-tab" onclick="filterWatchlist('completed')" data-status="completed">Completed</button>
-        <button class="watchlist-tab" onclick="filterWatchlist('plan_to_watch')" data-status="plan_to_watch">Plan to Watch</button>
-        <button class="watchlist-tab" onclick="filterWatchlist('on_hold')" data-status="on_hold">On Hold</button>
-        <button class="watchlist-tab" onclick="filterWatchlist('dropped')" data-status="dropped">Dropped</button>
+      <div class="watchlist-tabs" id="watchlist-tabs">
+        ${WATCHLIST_STATUS_TABS.map((tab, idx) => `
+          <div class="watchlist-tab-wrap" data-status="${tab.status}" onmouseenter="clampDropdownToViewport(this, '.watchlist-dropdown-menu')">
+            <button type="button" class="watchlist-tab ${idx === 0 ? 'active' : ''}" data-status="${tab.status}" onclick="onWatchlistTabClick(event, '${tab.status}')">
+              <span>${tab.label}</span>
+              <span class="wl-tab-cat-tag" style="display:none;"></span>
+              <i class="fas fa-chevron-down nav-chevron watchlist-tab-chevron" title="Open ${tab.label} sections"></i>
+            </button>
+            <div class="watchlist-dropdown-menu" role="menu">
+              <div class="dropdown-heading">${tab.label} Sections</div>
+              <button type="button" class="watchlist-dropdown-item" data-category="all" onclick="selectWatchlistFilter('${tab.status}', 'all', event)">
+                <span class="wl-drop-label"><i class="fas fa-layer-group"></i> All Sections</span>
+                <span class="wl-drop-count">0</span>
+              </button>
+              ${WATCHLIST_SECTIONS.map(sec => `
+                <button type="button" class="watchlist-dropdown-item" data-category="${sec.key}" onclick="selectWatchlistFilter('${tab.status}', '${sec.key}', event)">
+                  <span class="wl-drop-label"><i class="fas ${sec.icon}"></i> ${sec.label}</span>
+                  <span class="wl-drop-count">0</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
       </div>
-      <div class="anime-grid" id="watchlist-grid">${renderSkeletonCards(6)}</div>
+      <div class="watchlist-category-pills" id="watchlist-category-pills"></div>
+      <div id="watchlist-sections-root">${renderSkeletonCards(6)}</div>
     </div>
   `;
 
-  filterWatchlist('');
-}
-
-async function filterWatchlist(status) {
-  document.querySelectorAll('.watchlist-tab').forEach(t => t.classList.remove('active'));
-  document.querySelector(`.watchlist-tab[data-status="${status}"]`)?.classList.add('active');
-
   try {
-    const endpoint = status ? `/user/watchlist?status=${status}` : '/user/watchlist';
-    const res = await api(endpoint);
-    const grid = document.getElementById('watchlist-grid');
-
-    if (res.data.length === 0) {
-      grid.className = 'anime-grid';
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><i class="fas fa-bookmark"></i><h3>No anime in this section</h3><p>Start watching or bookmarking anime to see them here!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Anime</button></div>`;
-      return;
-    }
-
-    if (status === 'watching') {
-      grid.className = 'continue-watching-grid';
-      grid.innerHTML = res.data.map(item => renderContinueWatchingCard(item)).join('');
-    } else {
-      grid.className = 'anime-grid';
-      grid.innerHTML = res.data.map(item => renderAnimeCard(item)).join('');
-    }
+    const res = await api('/user/watchlist');
+    watchlistAllItems = Array.isArray(res?.data) ? res.data : [];
+    filterWatchlist('', 'all');
   } catch (err) {
     showToast('Failed to load watchlist', 'error');
   }
+}
+
+async function filterWatchlist(status = '', category = 'all') {
+  watchlistFilterState = { status: status || '', category: category || 'all' };
+  document.querySelectorAll('.watchlist-tab').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.watchlist-tab[data-status="${watchlistFilterState.status}"]`)?.classList.add('active');
+
+  if (watchlistAllItems.length === 0) {
+    try {
+      const res = await api('/user/watchlist');
+      watchlistAllItems = Array.isArray(res?.data) ? res.data : [];
+    } catch (err) {
+      showToast('Failed to load watchlist', 'error');
+      return;
+    }
+  }
+  renderWatchlistSections();
 }
 
 // ===== FAVORITES PAGE =====
@@ -4058,13 +4543,52 @@ async function renderFavoritesPage() {
 }
 
 // ===== HISTORY PAGE =====
+window.removeHistoryItem = async function(episodeId, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  try {
+    await api(`/user/history/${Number(episodeId)}`, { method: 'DELETE' });
+    unmarkEpisodeWatched(episodeId);
+    const card = document.querySelector(`.history-episode-card[data-episode-id="${Number(episodeId)}"]`);
+    if (card) card.remove();
+    const grid = document.getElementById('history-grid');
+    if (grid && grid.children.length === 0) {
+      document.getElementById('clear-history-btn')?.remove();
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><i class="fas fa-history"></i><h3>No history yet</h3><p>Start watching anime or movies to see your history here!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Catalog</button></div>`;
+    }
+    showToast('Removed from Watch History', 'info');
+  } catch (err) {
+    showToast(err.message || 'Failed to remove history item', 'error');
+  }
+};
+
+window.clearWatchHistory = async function() {
+  try {
+    await api('/user/history', { method: 'DELETE' });
+    localStorage.removeItem('anime_watched_episodes');
+    localStorage.removeItem('anime_guest_history');
+    const grid = document.getElementById('history-grid');
+    document.getElementById('clear-history-btn')?.remove();
+    if (grid) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><i class="fas fa-history"></i><h3>No history yet</h3><p>Start watching anime or movies to see your history here!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Catalog</button></div>`;
+    }
+    showToast('Watch History cleared', 'info');
+  } catch (err) {
+    showToast(err.message || 'Failed to clear history', 'error');
+  }
+};
+
 async function renderHistoryPage() {
   if (!currentUser) { openAuthModal('login'); navigateTo('/'); return; }
 
   const app = document.getElementById('app');
   app.innerHTML = `
     <div class="profile-page">
-      <div class="browse-header"><h1><i class="fas fa-history"></i> Watch History</h1></div>
+      <div class="browse-header history-page-header">
+        <h1><i class="fas fa-history"></i> Watch History</h1>
+      </div>
       <div class="episodes-grid" id="history-grid" style="max-width:1440px;"></div>
     </div>
   `;
@@ -4072,23 +4596,37 @@ async function renderHistoryPage() {
   try {
     const res = await api('/user/history');
     const grid = document.getElementById('history-grid');
+    const header = document.querySelector('.history-page-header');
 
     if (res.data.length === 0) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><i class="fas fa-history"></i><h3>No history yet</h3><p>Start watching anime to see your history here!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Anime</button></div>`;
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><i class="fas fa-history"></i><h3>No history yet</h3><p>Start watching anime or movies to see your history here!</p><button class="btn btn-primary" onclick="navigateTo('/browse')">Browse Catalog</button></div>`;
       return;
     }
 
+    if (header && !document.getElementById('clear-history-btn')) {
+      header.insertAdjacentHTML('beforeend', `<button type="button" class="btn btn-secondary btn-sm history-clear-btn" id="clear-history-btn" onclick="clearWatchHistory()"><i class="fas fa-trash-can"></i> Clear History</button>`);
+    }
+
     grid.innerHTML = res.data.map(item => {
-      const isWeb = item.anime_type === 'ONA';
-      const epLabel = isWeb && item.season_number ? `S${item.season_number}:E${item.episode_in_season || item.episode_number}` : `Ep ${item.episode_number}`;
+      const isMovie = item.anime_type === 'Movie' || item.category === 'live_action';
+      const isWeb = !isMovie && (item.anime_type === 'ONA' || ['series', 'kdrama', 'cdrama', 'drama'].includes(item.category));
+      const epLabel = isMovie
+        ? 'Movie'
+        : (isWeb && item.season_number ? `S${item.season_number}:E${item.episode_in_season || item.episode_number}` : `Ep ${item.episode_number}`);
+      const subTitle = isMovie
+        ? (item.episode_title && item.episode_title !== 'Episode 1' ? item.episode_title : 'Full Movie')
+        : (item.episode_title || 'Episode ' + item.episode_number);
       const progSec = Number(item.progress_seconds) || 0;
-      const totalSec = (item.episode_duration ? Number(item.episode_duration) * 60 : 0) || (isWeb ? 45 * 60 : 24 * 60);
+      const totalSec = (item.episode_duration ? Number(item.episode_duration) * 60 : 0) || (isMovie ? 110 * 60 : (isWeb ? 45 * 60 : 24 * 60));
       const pct = Math.min(100, Math.max(progSec > 0 ? 8 : 0, Math.round((progSec / totalSec) * 100)));
       return `
-        <div class="episode-card" onclick="navigateTo('/watch/${item.episode_id}')">
+        <div class="episode-card history-episode-card" data-episode-id="${item.episode_id}" onclick="navigateTo('/watch/${item.episode_id}')">
           <div class="episode-card-thumb">
             <img src="${item.cover_image || item.episode_thumbnail}" alt="${escapeHtml(item.anime_title)}" onerror="this.src='/images/placeholder.svg'">
             <div class="ep-play"><i class="fas fa-play-circle"></i></div>
+            <button type="button" class="history-remove-btn" onclick="removeHistoryItem(${item.episode_id}, event)" title="Remove from Watch History" aria-label="Remove from Watch History">
+              <i class="fas fa-xmark"></i>
+            </button>
             ${progSec > 10 ? `<span class="continue-badge-timestamp"><i class="fas fa-clock-rotate-left"></i> ${formatProgressTime(progSec)}</span>` : ''}
             <div class="continue-progress-bar-wrap">
               <div class="continue-progress-bar" style="width: ${pct}%;"></div>
@@ -4096,7 +4634,7 @@ async function renderHistoryPage() {
           </div>
           <div class="episode-card-info">
             <h4>${escapeHtml(item.anime_title)}</h4>
-            <p>${epLabel} — ${escapeHtml(item.episode_title || 'Episode ' + item.episode_number)}</p>
+            <p>${epLabel} — ${escapeHtml(subTitle)}</p>
             <p style="color:var(--accent);font-size:0.75rem;margin-top:4px;"><i class="fas fa-play"></i> ${progSec > 10 ? `Resume at ${formatProgressTime(progSec)}` : 'Watch'} · <span style="color:var(--text-muted);">${timeAgo(item.watched_at)}</span></p>
           </div>
         </div>
@@ -4108,19 +4646,8 @@ async function renderHistoryPage() {
 }
 
 // ===== WATCHLIST / FAVORITES TOGGLE =====
-async function toggleWatchlist(animeId) {
-  if (!currentUser) { openAuthModal('login'); return; }
-  try {
-    await api('/user/watchlist', {
-      method: 'POST',
-      body: JSON.stringify({ anime_id: animeId, status: 'watching' })
-    });
-    showToast('Added to watchlist!', 'success');
-    const btn = document.getElementById('watchlist-btn');
-    if (btn) btn.innerHTML = '<i class="fas fa-bookmark"></i> In Watchlist';
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
+async function toggleWatchlist(animeId, status = 'watching') {
+  return window.setBookmarkStatus(animeId, status);
 }
 
 async function toggleFavorite(animeId, isFav) {
@@ -4365,9 +4892,9 @@ function formatViews(num) {
 }
 
 function timeAgo(dateStr) {
-  const now = new Date();
-  const date = new Date(dateStr);
-  const seconds = Math.floor((now - date) / 1000);
+  const date = parseSqliteDate(dateStr);
+  if (!date) return '';
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (seconds < 60) return 'Just now';
   if (seconds < 3600) return Math.floor(seconds / 60) + 'm ago';
   if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
@@ -6444,7 +6971,7 @@ async function init() {
     const res = await api('/auth/me');
     currentUser = res.data;
     updateAuthUI();
-    syncGuestHistoryToCloud();
+    await syncGuestHistoryToCloud();
   } catch (e) {
     // Not logged in
   }

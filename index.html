@@ -39,7 +39,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="/css/style.css?v=7.5.0">
+  <link rel="stylesheet" href="/css/style.css?v=7.6.0">
   <!-- Top-Level Mobile & Desktop Zero-Popup & Anti-Redirect Immunity Shield -->
   <script>
     (function() {
@@ -261,8 +261,11 @@
           <div class="search-results" id="search-results"></div>
         </div>
 
-        <button class="nav-ai-btn" onclick="openAiChat(); return false;" title="Ask VaultAI Assistant">
+        <button class="nav-ai-btn" onclick="openAiChat(); return false;" title="Ask VaultAI (Gemini 4 Hydrogen)">
           <i class="fas fa-wand-magic-sparkles"></i>
+        </button>
+        <button class="nav-ai-btn nav-visual-btn" onclick="openVisualFinder(); return false;" title="Visual Scene & Poster Finder (Upload or Paste Screenshot)">
+          <i class="fas fa-camera"></i>
         </button>
 
         <div id="auth-buttons">
@@ -541,7 +544,7 @@
         <div class="ai-header-text">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h3>VaultAI</h3>
-            <span class="ai-tag">PRO</span>
+            <span class="ai-tag" id="ai-model-badge" title="Powered by @google/genai Interactions API">GEMINI 4</span>
             <!-- Pet Selector Switcher -->
             <div class="ai-pet-selector" id="ai-pet-selector">
               <button type="button" class="ai-pet-opt active" data-pet="fireball" onclick="switchActivePet('fireball')" title="Fireball (Flame Companion)">🔥</button>
@@ -558,6 +561,8 @@
       </div>
     </div>
 
+    <div class="ai-context-banner" id="ai-context-banner" style="display:none;"></div>
+
     <div class="ai-chat-body" id="ai-chat-body">
       <!-- Dynamically populated via renderAiChatBody() -->
     </div>
@@ -566,8 +571,12 @@
       <!-- Quick starter prompt chips -->
     </div>
 
+    <div class="ai-image-preview" id="ai-image-preview" style="display:none;"></div>
+
     <form class="ai-input-bar" id="ai-input-form" onsubmit="handleAiSubmit(event)">
-      <input type="text" id="ai-input" placeholder="e.g. Recommend anime like Death Note in Hindi..." autocomplete="off">
+      <input type="file" id="ai-image-input" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="handleAiImageSelected(event)">
+      <button type="button" class="ai-attach-btn" id="ai-image-btn" onclick="triggerAiImageUpload()" title="Visual Scene Finder: Attach or paste a screenshot / poster"><i class="fas fa-camera"></i></button>
+      <input type="text" id="ai-input" placeholder="Ask VaultAI or paste/drop a screenshot..." autocomplete="off">
       <button type="submit" id="ai-send-btn" aria-label="Send Message"><i class="fas fa-paper-plane"></i></button>
     </form>
   </aside>
@@ -596,7 +605,7 @@
   </aside>
   <div id="schedule-backdrop" class="schedule-backdrop" onclick="toggleScheduleDrawer(false)"></div>
 
-  <script src="/js/app.js?v=8.6.0"></script>
+  <script src="/js/app.js?v=8.8.0"></script>
   <script src="/js/seo.js?v=5.3.0"></script>
 </body>
 </html>
