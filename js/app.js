@@ -504,8 +504,8 @@ const TOONS_MAX_HINDI_EPS = {
 
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
 const DEFAULT_ANIME_SERVER = 'vidnest-anime';
-const DEFAULT_WEBSERIES_SERVER = 'vidy-tv';
-const PLAYER_STORAGE_REV = '20261207-v5';
+const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
+const PLAYER_STORAGE_REV = '20261208-v6';
 const LEGACY_SERVER_ALIASES = {
   animeembed: DEFAULT_ANIME_SERVER,
   'animeembed-mal': 'vidnest-anime',
@@ -630,19 +630,30 @@ const ANIME_SERVERS = [
 // Web Series & Movies TMDB streaming providers (Verified Fast Working Servers First)
 const WEBSERIES_SERVERS = [
   {
-    id: 'vidy-tv',
-    name: 'Server 1 (Vidy 1080p)',
-    badge: 'FAST HD',
-    provider: 'Vidy Direct 1080p (Recommended — Zero Ads)',
+    id: 'vidrift-tv',
+    name: 'Server 1 (VidRift 4K)',
+    badge: 'FAST 4K',
+    provider: 'VidRift Titan/Lyra Global HD (All Movies & Web Series)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
-        ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`
-        : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`
+        ? `https://embed.vidrift.net/embed/movie/${tmdbId}`
+        : `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`
+  },
+  {
+    id: 'vidzee-tv',
+    name: 'Server 2 (VidZee PRO)',
+    badge: 'SUBS PRO',
+    provider: 'VidZee Multi-Subtitle & Regional HD Stream',
+    audio: ['sub', 'dub', 'hindi'],
+    build: ({ tmdbId, season, episode, isMovie }) =>
+      isMovie
+        ? `https://player.vidzee.wtf/embed/movie/${tmdbId}`
+        : `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season}/${episode}`
   },
   {
     id: 'autoembed-direct',
-    name: 'Server 2 (AutoEmbed 4K)',
+    name: 'Server 3 (AutoEmbed 4K)',
     badge: 'MULTI-CDN',
     provider: 'AutoEmbed Multi-Server (4K / Hindi / Sub)',
     audio: ['sub', 'dub', 'hindi'],
@@ -652,42 +663,31 @@ const WEBSERIES_SERVERS = [
         : `https://player.autoembed.me/embed/tv/${tmdbId}/${season}/${episode}/`
   },
   {
+    id: 'vidy-tv',
+    name: 'Server 4 (Vidy 1080p)',
+    badge: '1080p HD',
+    provider: 'Vidy Direct 1080p (Recommended — Zero Ads)',
+    audio: ['sub', 'dub', 'hindi'],
+    build: ({ tmdbId, season, episode, isMovie }) =>
+      isMovie
+        ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`
+        : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`
+  },
+  {
     id: 'hindi-multi-uhd',
-    name: 'Server 3 (VidLink Hindi)',
+    name: 'Server 5 (VidLink Hindi)',
     badge: '🇮🇳 HINDI',
     provider: 'VidLink Multi-Audio Ultra HD',
     audio: ['hindi', 'dub', 'sub'],
     build: ({ tmdbId, season, episode, isMovie, audio, isKapilShow }) => {
       if (isKapilShow) {
-        return `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`;
+        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`;
       }
       const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : (audio === 'sub' ? '&multi=true' : '');
       return isMovie
         ? `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`
         : `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
     }
-  },
-  {
-    id: 'vidrift-tv',
-    name: 'Server 4 (VidRift 4K)',
-    badge: 'BACKUP HD',
-    provider: 'VidRift Titan/Lyra Global HD',
-    audio: ['sub', 'dub'],
-    build: ({ tmdbId, season, episode, isMovie }) =>
-      isMovie
-        ? `https://embed.vidrift.net/embed/movie/${tmdbId}`
-        : `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`
-  },
-  {
-    id: 'vidzee-tv',
-    name: 'Server 5 (VidZee PRO)',
-    badge: 'SUBS PRO',
-    provider: 'VidZee Multi-Subtitle Stream',
-    audio: ['sub', 'dub'],
-    build: ({ tmdbId, season, episode, isMovie }) =>
-      isMovie
-        ? `https://player.vidzee.wtf/embed/movie/${tmdbId}`
-        : `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season}/${episode}`
   }
 ];
 
@@ -2918,10 +2918,10 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to VidNest HD for Japanese/English.';
   }
   if (serverId === 'hindi-multi-uhd') {
-    return 'Streaming via Server 3 (VidLink Hindi). Multi-audio master stream. If it buffers on your network, switch to Server 1 (Vidy 1080p) or Server 2 (AutoEmbed 4K).';
+    return 'Streaming via Server 5 (VidLink Hindi). Multi-audio master stream. If unavailable for Indian/regional titles, switch to Server 1 (VidRift 4K) or Server 2 (VidZee PRO).';
   }
   if (isWebSeries || isLiveMovie) {
-    return 'Streaming via verified multi-provider HD feeds (Server 1: Vidy 1080p, Server 2: AutoEmbed 4K, Server 3: VidLink Hindi, Server 4: VidRift 4K, Server 5: VidZee PRO). Switch servers anytime.';
+    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K, Server 2: VidZee PRO, Server 3: AutoEmbed 4K, Server 4: Vidy 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
   }
   return 'Streaming via verified multi-provider HD feeds (Server 1: VidNest HD, Server 2: AutoEmbed PRO, Server 3: Vidy 1080p, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
 }
@@ -2937,7 +2937,7 @@ window.setWatchServer = function(serverId) {
   if (resolvedId === 'hindi-toons' || resolvedId === 'hindi-multi-uhd') {
     watchState.audio = 'hindi';
     localStorage.setItem('anime_audio', 'hindi');
-  } else if (watchState.audio === 'hindi' && resolvedId !== 'vidlink-anime' && resolvedId !== 'vidy-tv' && resolvedId !== 'autoembed-direct') {
+  } else if (watchState.audio === 'hindi' && resolvedId !== 'vidlink-anime' && !isWebSeries) {
     watchState.audio = 'dub';
     localStorage.setItem('anime_audio', 'dub');
   }
@@ -2978,7 +2978,8 @@ window.setWatchAudio = function(audioMode) {
   if (audioMode === 'hindi') {
     showToast('🇮🇳 Hindi Dub selected! Loading Ultra HD 4K/1080p stream.', 'success');
     if (isWebSeriesOrLive) {
-      setWatchServer(isKapilShow ? DEFAULT_WEBSERIES_SERVER : 'hindi-multi-uhd');
+      const keepPrimary = isKapilShow || isIndianTitle(watchState.ep);
+      setWatchServer(keepPrimary ? DEFAULT_WEBSERIES_SERVER : 'hindi-multi-uhd');
       return;
     }
     const slug = watchState.ep?.anime_slug;
