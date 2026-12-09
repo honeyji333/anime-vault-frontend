@@ -511,7 +511,7 @@ const TOONS_MAX_HINDI_EPS = {
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
 const DEFAULT_ANIME_SERVER = 'vidnest-anime';
 const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
-const PLAYER_STORAGE_REV = '20261209-v7';
+const PLAYER_STORAGE_REV = '20261209-v8';
 const LEGACY_SERVER_ALIASES = {
   animeembed: DEFAULT_ANIME_SERVER,
   'animeembed-mal': 'vidnest-anime',
@@ -2336,24 +2336,29 @@ function getValidWebSeriesServerIds() {
   return WEBSERIES_SERVERS.map(s => s.id);
 }
 
-// Clean up broken/deprecated server selections from localStorage
+// Clean up broken/deprecated server selections from localStorage without overwriting valid user choices
 (function migrateServerStorage() {
   try {
     const rev = localStorage.getItem('anime_player_rev');
     const validAnimeIds = getValidAnimeServerIds();
     const s = localStorage.getItem('anime_server');
-    if (rev !== PLAYER_STORAGE_REV || !s || !validAnimeIds.includes(s)) {
+    const mappedAnime = s ? LEGACY_SERVER_ALIASES[s] : null;
+    if (mappedAnime && validAnimeIds.includes(mappedAnime)) {
+      localStorage.setItem('anime_server', mappedAnime);
+    } else if (!s || !validAnimeIds.includes(s)) {
       localStorage.setItem('anime_server', DEFAULT_ANIME_SERVER);
     }
+
     const ws = localStorage.getItem('webseries_server');
     const validWsIds = getValidWebSeriesServerIds();
-    if (rev !== PLAYER_STORAGE_REV || !ws || !validWsIds.includes(ws)) {
+    const mappedWs = ws ? LEGACY_SERVER_ALIASES[ws] : null;
+    if (mappedWs && validWsIds.includes(mappedWs)) {
+      localStorage.setItem('webseries_server', mappedWs);
+    } else if (!ws || !validWsIds.includes(ws)) {
       localStorage.setItem('webseries_server', DEFAULT_WEBSERIES_SERVER);
     }
+
     if (rev !== PLAYER_STORAGE_REV) {
-      if (localStorage.getItem('anime_audio') === 'hindi') {
-        localStorage.setItem('anime_audio', 'sub');
-      }
       localStorage.setItem('anime_player_rev', PLAYER_STORAGE_REV);
     }
   } catch (e) {}
