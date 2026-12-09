@@ -66,6 +66,8 @@ window.toggleNavDropdown = function(btn, event) {
 
 window.closeAllBookmarkAndWatchlistMenus = function() {
   document.querySelectorAll('.bookmark-dropdown-wrap.open, .watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
+  document.getElementById('watch-quality-popup')?.classList.remove('open');
+  document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
 };
 
 document.addEventListener('click', function(e) {
@@ -77,6 +79,10 @@ document.addEventListener('click', function(e) {
   }
   if (!e.target.closest('.watchlist-tab-wrap')) {
     document.querySelectorAll('.watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
+  }
+  if (!e.target.closest('#watch-quality-popup') && !e.target.closest('#watch-quality-btn')) {
+    document.getElementById('watch-quality-popup')?.classList.remove('open');
+    document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
   }
 });
 
@@ -505,7 +511,7 @@ const TOONS_MAX_HINDI_EPS = {
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
 const DEFAULT_ANIME_SERVER = 'vidnest-anime';
 const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
-const PLAYER_STORAGE_REV = '20261208-v6';
+const PLAYER_STORAGE_REV = '20261209-v7';
 const LEGACY_SERVER_ALIASES = {
   animeembed: DEFAULT_ANIME_SERVER,
   'animeembed-mal': 'vidnest-anime',
@@ -514,12 +520,47 @@ const LEGACY_SERVER_ALIASES = {
   'vidsrc-pm': 'autoembed-direct'
 };
 
-function buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) {
+const WATCH_QUALITY_OPTIONS = [
+  { id: 'auto', label: 'Auto', shortLabel: 'Auto', sublabel: 'Best Adaptive', is4k: false },
+  { id: '2160p', label: '4K (2160p)', shortLabel: '4K · 2160p', sublabel: 'Ultra HD', is4k: true },
+  { id: '1080p', label: '1080p', shortLabel: '1080p FHD', sublabel: 'Full HD', is4k: false },
+  { id: '720p', label: '720p', shortLabel: '720p HD', sublabel: 'HD', is4k: false },
+  { id: '480p', label: '480p', shortLabel: '480p SD', sublabel: 'Data Saver', is4k: false }
+];
+
+function getValidQualityIds() {
+  return WATCH_QUALITY_OPTIONS.map(q => q.id);
+}
+
+function getWatchQualityOption(qualityId) {
+  return WATCH_QUALITY_OPTIONS.find(q => q.id === qualityId) || WATCH_QUALITY_OPTIONS[0];
+}
+
+function getServerQualityCapability(serverId, ep) {
+  const hasTmdb = Boolean(ep?.tmdb_id || ep?.anime_slug === 'one-piece' || ep?.anime_slug === 'solo-leveling' || ep?.anime_slug === 'black-clover-season-2');
+  const caps = {
+    'vidlink-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'Exposes 2160p / 1080p / 720p / 480p in the player Quality menu when supported upstream.' : 'Streams up to 1080p Full HD (no TMDB 4K feed for this title).' },
+    'vidy-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'In 4K mode, opens Vidy 2160p/1080p Quality selector inside the player.' : 'Streams up to 1080p Full HD upstream.' },
+    'vidnest-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream with Dialogue Subtitles.' },
+    'two-embed': { maxLabel: '720p-1080p', supports2160p: false, note: 'Titan/Lyra upstream streams up to 720p/1080p HD.' },
+    'vidzee-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream.' },
+    'hindi-toons': { maxLabel: '1080p HD', supports2160p: false, note: 'Vault Toons Hindi Dub mirrors stream up to 1080p HD.' },
+    'autoembed-direct': { maxLabel: '2160p 4K', supports2160p: true, note: 'Exposes 2160p / 1080p / 720p / 480p inside the player Quality menu when available upstream.' },
+    'vidy-tv': { maxLabel: '2160p 4K', supports2160p: true, note: 'Exposes 2160p / 1080p / 720p / 480p inside Vidy Quality menu when available upstream.' },
+    'vidrift-tv': { maxLabel: '720p-1080p', supports2160p: false, note: 'Titan/Lyra upstream streams up to 720p/1080p HD.' },
+    'vidzee-tv': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream.' },
+    'hindi-multi-uhd': { maxLabel: '1080p-4K', supports2160p: false, note: 'VidLink Multi-Audio streams up to 1080p/4K depending on upstream track.' },
+    official: { maxLabel: '1080p HD', supports2160p: false, note: 'Official partner video quality is controlled by the publisher.' }
+  };
+  return caps[serverId] || { maxLabel: '1080p HD', supports2160p: false, note: 'Resolution is determined by upstream server.' };
+}
+
+function buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio, quality }) {
   if (isMovie && tmdbId) {
     return `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`;
   }
-  if (!anilistId && !malId && tmdbId) {
-    return `https://www.vidy.st/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}?color=8B5CF6`;
+  if ((quality === '2160p' && tmdbId) || (!anilistId && !malId && tmdbId)) {
+    return `https://www.vidy.st/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}?color=8B5CF6&autoplay=true`;
   }
   const id = anilistId || malId || 21;
   const dubParam = audio === 'dub' ? '&dub=true' : '';
@@ -547,9 +588,10 @@ const ANIME_SERVERS = [
     badge: '🇮🇳 1080p',
     provider: 'Vault Toons Ultra Hindi Dub',
     audio: ['hindi'],
-    build: ({ animeSlug, episode }) => {
+    build: ({ animeSlug, episode, quality }) => {
       const slug = animeSlug || 'naruto';
-      return `/api/toons/embed/${slug}/${episode}`;
+      const qParam = quality && quality !== 'auto' ? `?quality=${encodeURIComponent(quality)}` : '';
+      return `/api/toons/embed/${slug}/${episode}${qParam}`;
     }
   },
   {
@@ -563,8 +605,8 @@ const ANIME_SERVERS = [
   {
     id: 'vidlink-anime',
     name: 'AutoEmbed PRO',
-    badge: '4K MULTI',
-    provider: 'AutoEmbed Multi-CDN (4K / Hindi / Multi-Server)',
+    badge: '4K · 2160p',
+    provider: 'AutoEmbed Multi-CDN (2160p 4K / Hindi / Multi-Server)',
     audio: ['sub', 'dub', 'hindi'],
     build: (ctx) => {
       const { tmdbId, episode, tmdbEpisode, season, isMovie, audio } = ctx;
@@ -582,9 +624,9 @@ const ANIME_SERVERS = [
   },
   {
     id: 'vidy-anime',
-    name: 'Vidy 1080p',
-    badge: '1080p HD',
-    provider: 'Vidy Direct 1080p (SUB / DUB · Multi-Mirror)',
+    name: 'Vidy 4K / 1080p',
+    badge: '2160p / HD',
+    provider: 'Vidy Direct (2160p 4K on TMDB / 1080p SUB-DUB)',
     audio: ['sub', 'dub'],
     build: buildVidyUrl
   },
@@ -654,8 +696,8 @@ const WEBSERIES_SERVERS = [
   {
     id: 'autoembed-direct',
     name: 'Server 3 (AutoEmbed 4K)',
-    badge: 'MULTI-CDN',
-    provider: 'AutoEmbed Multi-Server (4K / Hindi / Sub)',
+    badge: '4K · 2160p',
+    provider: 'AutoEmbed Multi-Server (2160p 4K / Hindi / Sub)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
@@ -664,14 +706,14 @@ const WEBSERIES_SERVERS = [
   },
   {
     id: 'vidy-tv',
-    name: 'Server 4 (Vidy 1080p)',
-    badge: '1080p HD',
-    provider: 'Vidy Direct 1080p (Recommended — Zero Ads)',
+    name: 'Server 4 (Vidy 4K / 1080p)',
+    badge: '2160p / HD',
+    provider: 'Vidy Direct (2160p 4K / 1080p Zero Ads)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
-        ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`
-        : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6`
+        ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6&autoplay=true`
+        : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6&autoplay=true`
   },
   {
     id: 'hindi-multi-uhd',
@@ -2334,6 +2376,14 @@ let watchState = {
     }
   })(),
   audio: localStorage.getItem('anime_audio') || 'sub',
+  quality: (function() {
+    try {
+      const q = localStorage.getItem('anime_quality');
+      return q && getValidQualityIds().includes(q) ? q : 'auto';
+    } catch (e) {
+      return 'auto';
+    }
+  })(),
   autoNext: localStorage.getItem('anime_autonext') === 'true',
   autoSkip: localStorage.getItem('anime_autoskip') === 'true',
   adShield: localStorage.getItem('anime_adshield') !== 'false',
@@ -2488,6 +2538,11 @@ function getTmdbSeasonAndEpisode(animeSlug, absoluteEpNum, tmdbId, epSeasonNum, 
     }
   }
 
+  // 12. Solo Leveling Season 2 (TMDB 127532): Season 2
+  if (animeSlug === 'solo-leveling-season-2' || animeSlug === 'solo-leveling-season-2-arise-from-the-shadow') {
+    return { season: 2, episode: ep };
+  }
+
   // Default: Use DB metadata if available, otherwise season 1
   return {
     season: epSeasonNum || 1,
@@ -2552,6 +2607,9 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
       let anilistId = ep.anilist_id || (ep.anime_slug === 'one-piece' ? 21 : null);
       let malId = ep.mal_id || (ep.anime_slug === 'one-piece' ? 21 : null);
       let tmdbId = ep.tmdb_id || (ep.anime_slug === 'one-piece' ? 37854 : null);
+      if (ep.anime_slug === 'solo-leveling' && (!tmdbId || Number(tmdbId) === 205424)) {
+        tmdbId = 127532;
+      }
       let epNum = ep.number || 1;
       const animeTitle = ep.anime_title || '';
 
@@ -2583,7 +2641,7 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
       const isMovie = ep.anime_type === 'Movie';
 
       if (s.id === 'hindi-toons') {
-        url = s.build({ animeSlug: ep.anime_slug, episode: epNum });
+        url = s.build({ animeSlug: ep.anime_slug, episode: epNum, quality: watchState.quality });
       } else if (anilistId || tmdbId || malId) {
         const { season: tmdbSeason, episode: tmdbEpisode } = getTmdbSeasonAndEpisode(
           ep.anime_slug,
@@ -2601,6 +2659,7 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
           tmdbEpisode: tmdbEpisode || epNum,
           season: tmdbSeason || 1,
           audio,
+          quality: watchState.quality,
           animeTitle,
           animeSlug: ep.anime_slug,
           isMovie,
@@ -2921,10 +2980,208 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via Server 5 (VidLink Hindi). Multi-audio master stream. If unavailable for Indian/regional titles, switch to Server 1 (VidRift 4K) or Server 2 (VidZee PRO).';
   }
   if (isWebSeries || isLiveMovie) {
-    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K, Server 2: VidZee PRO, Server 3: AutoEmbed 4K, Server 4: Vidy 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
+    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K, Server 2: VidZee PRO, Server 3: AutoEmbed 4K, Server 4: Vidy 4K / 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
   }
-  return 'Streaming via verified multi-provider HD feeds (Server 1: VidNest HD, Server 2: AutoEmbed PRO, Server 3: Vidy 1080p, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
+  return 'Streaming via verified multi-provider HD feeds (Server 1: VidNest HD, Server 2: AutoEmbed PRO, Server 3: Vidy 4K / 1080p, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
 }
+
+function getActiveServersForWatchEp(ep) {
+  if (!ep) return [];
+  const isKapilShow = ep.anime_slug === 'the-great-indian-kapil-show';
+  const isAnime = ep.category === 'anime' || Boolean(ep.anilist_id);
+  const isLiveMovie = (ep.category === 'live_action' || (ep.anime_type === 'Movie' && !ep.anilist_id)) && !isAnime;
+  const isWebSeries = !isAnime && (ep.category === 'series' || ep.category === 'kdrama' || ep.category === 'cdrama' || ep.category === 'drama' || isKapilShow || ep.anime_type === 'ONA');
+  const isWebSeriesOrLive = isWebSeries || isLiveMovie;
+  const isYtOnlyAnime = ep.anime_slug === 'pokemon-hisuian-snow' || ep.anime_slug === 'pokemon-paldean-winds' || ep.anime_slug === 'fairy-tail-hindi';
+  const hasStreamingIds = Boolean(ep.anilist_id || ep.mal_id || ep.tmdb_id);
+  const officialVideoId = (isKapilShow || (isAnime && !isYtOnlyAnime && hasStreamingIds))
+    ? null
+    : (/^[A-Za-z0-9_-]{11}$/.test(ep.youtube_video_id || '') ? ep.youtube_video_id : null);
+  const isToonsHindi = TOONS_HINDI_SLUGS.has(ep.anime_slug);
+  const list = isWebSeriesOrLive
+    ? [...WEBSERIES_SERVERS]
+    : (isToonsHindi ? [...ANIME_SERVERS] : ANIME_SERVERS.filter(s => s.id !== 'hindi-toons'));
+  if (officialVideoId) {
+    list.unshift({
+      id: 'official',
+      name: 'Official Stream',
+      badge: 'VERIFIED',
+      provider: ep.source_name || 'Official Video',
+      audio: ['sub']
+    });
+  }
+  return { list, isWebSeriesOrLive };
+}
+
+function getPreferred4kServerId(ep) {
+  const { list, isWebSeriesOrLive } = getActiveServersForWatchEp(ep);
+  if (isWebSeriesOrLive) {
+    return list.some(s => s.id === 'autoembed-direct') ? 'autoembed-direct' : 'vidy-tv';
+  }
+  if (ep?.tmdb_id || ep?.anime_slug === 'one-piece' || ep?.anime_slug === 'solo-leveling') {
+    return list.some(s => s.id === 'vidy-anime') ? 'vidy-anime' : 'vidlink-anime';
+  }
+  return null;
+}
+
+window.switchToPreferred4kServer = function() {
+  if (!watchState.ep) return;
+  const target = getPreferred4kServerId(watchState.ep);
+  if (!target) {
+    showToast('No TMDB 2160p source is mapped for this title.', 'info');
+    return;
+  }
+  watchState.quality = '2160p';
+  localStorage.setItem('anime_quality', '2160p');
+  setWatchServer(target);
+  showToast('✨ Switched to 4K-capable server! Open Quality inside player for 2160p when available.', 'success');
+};
+
+function renderWatchQualitySelector() {
+  const row = document.getElementById('watch-quality-row');
+  const noteEl = document.getElementById('quality-cap-note');
+  const btn = document.getElementById('watch-quality-btn');
+  const qOpt = getWatchQualityOption(watchState.quality);
+
+  if (btn) {
+    btn.classList.toggle('is-4k', qOpt.is4k);
+    btn.innerHTML = qOpt.is4k
+      ? `<i class="fas fa-wand-magic-sparkles"></i> Quality: ${qOpt.shortLabel}`
+      : `<i class="fas fa-sliders"></i> Quality: ${qOpt.shortLabel}`;
+  }
+
+  if (row) {
+    row.innerHTML = `
+      <span class="selector-label"><i class="fas fa-film"></i> Quality:</span>
+      <div class="quality-btn-group">
+        ${WATCH_QUALITY_OPTIONS.map(opt => `
+          <button type="button" class="quality-chip-btn ${opt.is4k ? 'is-4k' : ''} ${watchState.quality === opt.id ? 'active' : ''}" data-quality="${opt.id}" onclick="setWatchQuality('${opt.id}')" title="${opt.label} (${opt.sublabel})">
+            ${opt.is4k ? '<i class="fas fa-wand-magic-sparkles"></i>' : ''}
+            <span>${opt.label}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (noteEl && watchState.ep) {
+    const cap = getServerQualityCapability(watchState.selectedServer, watchState.ep);
+    const preferred4k = getPreferred4kServerId(watchState.ep);
+    const { list } = getActiveServersForWatchEp(watchState.ep);
+    const curServer = list.find(s => s.id === watchState.selectedServer);
+    const srvName = curServer ? curServer.name : watchState.selectedServer;
+
+    if (watchState.quality === '2160p') {
+      if (cap.supports2160p) {
+        noteEl.innerHTML = `<i class="fas fa-wand-magic-sparkles" style="color:#c084fc;"></i> <span><strong>4K (2160p) Mode Active:</strong> ${escapeHtml(srvName)} exposes <code>2160p</code> inside the player's Quality menu when supported by the upstream source (falls back to 1080p/720p).</span>`;
+      } else if (preferred4k) {
+        noteEl.innerHTML = `<i class="fas fa-circle-info" style="color:#f59e0b;"></i> <span><strong>4K (2160p) Requested:</strong> ${escapeHtml(srvName)} streams up to <strong>${escapeHtml(cap.maxLabel)}</strong> upstream. <button type="button" class="quality-switch-4k-link" onclick="switchToPreferred4kServer()">Switch to 4K Server</button></span>`;
+      } else {
+        noteEl.innerHTML = `<i class="fas fa-circle-info"></i> <span><strong>4K (2160p) Requested:</strong> ${escapeHtml(srvName)} streams up to <strong>${escapeHtml(cap.maxLabel)}</strong> upstream for this title.</span>`;
+      }
+      noteEl.style.display = 'flex';
+    } else if (watchState.quality !== 'auto') {
+      noteEl.innerHTML = `<i class="fas fa-sliders"></i> <span>Preferred quality: <strong>${escapeHtml(qOpt.label)}</strong> · ${escapeHtml(srvName)} max upstream: <strong>${escapeHtml(cap.maxLabel)}</strong> (adjust inside player Quality menu if needed).</span>`;
+      noteEl.style.display = 'flex';
+    } else {
+      noteEl.innerHTML = `<i class="fas fa-circle-check" style="color:#10b981;"></i> <span><strong>Auto Quality:</strong> ${escapeHtml(srvName)} max upstream <strong>${escapeHtml(cap.maxLabel)}</strong> · ${escapeHtml(cap.note)}</span>`;
+      noteEl.style.display = 'flex';
+    }
+  }
+}
+
+function renderWatchQualityPopup() {
+  const popup = document.getElementById('watch-quality-popup');
+  if (!popup || !watchState.ep) return;
+  const { list } = getActiveServersForWatchEp(watchState.ep);
+  const currentCap = getServerQualityCapability(watchState.selectedServer, watchState.ep);
+  const preferred4k = getPreferred4kServerId(watchState.ep);
+
+  popup.innerHTML = `
+    <div class="wq-popup-head">
+      <div class="wq-popup-title"><i class="fas fa-sliders"></i> Stream Quality &amp; Servers</div>
+      <button type="button" class="wq-popup-close" onclick="toggleWatchQualityPopup(event, false)" aria-label="Close quality menu"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div class="wq-popup-grid">
+      <div class="wq-col">
+        <div class="wq-col-label">QUALITY</div>
+        <div class="wq-list">
+          ${WATCH_QUALITY_OPTIONS.map(opt => `
+            <button type="button" class="wq-item ${opt.is4k ? 'is-4k' : ''} ${watchState.quality === opt.id ? 'active' : ''}" data-quality="${opt.id}" onclick="setWatchQuality('${opt.id}')">
+              <span class="wq-item-main">${opt.is4k ? '✨ ' : ''}${opt.label}</span>
+              <span class="wq-item-sub">${opt.sublabel}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+      <div class="wq-col">
+        <div class="wq-col-label">AVAILABLE SERVERS</div>
+        <div class="wq-list">
+          ${list.map(s => {
+            const cap = getServerQualityCapability(s.id, watchState.ep);
+            return `
+              <button type="button" class="wq-item wq-server-item ${watchState.selectedServer === s.id ? 'active' : ''}" data-server="${s.id}" onclick="setWatchServer('${s.id}'); toggleWatchQualityPopup(event, false);">
+                <span class="wq-item-main">${escapeHtml(s.name)}</span>
+                <span class="wq-cap-pill ${cap.supports2160p ? 'is-4k' : ''}">${escapeHtml(cap.maxLabel)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="wq-popup-foot">
+      <span>${escapeHtml(currentCap.note)}</span>
+      ${!currentCap.supports2160p && preferred4k ? `<button type="button" class="wq-switch-4k-btn" onclick="switchToPreferred4kServer(); toggleWatchQualityPopup(event, false);">Switch to 4K Server</button>` : ''}
+    </div>
+  `;
+}
+
+window.toggleWatchQualityPopup = function(event, forceState) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const popup = document.getElementById('watch-quality-popup');
+  const btn = document.getElementById('watch-quality-btn');
+  if (!popup) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : !popup.classList.contains('open');
+  if (isOpen) {
+    renderWatchQualityPopup();
+  }
+  popup.classList.toggle('open', isOpen);
+  if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+};
+
+window.setWatchQuality = function(qualityId) {
+  const opt = getWatchQualityOption(qualityId);
+  const prevUrl = document.getElementById('watch-iframe')?.getAttribute('src') || '';
+  watchState.quality = opt.id;
+  localStorage.setItem('anime_quality', opt.id);
+
+  renderWatchQualitySelector();
+  renderWatchQualityPopup();
+
+  if (watchState.ep) {
+    const nextUrl = buildStreamUrl(watchState.ep, watchState.selectedServer, watchState.audio, 0);
+    // Reload only when changing quality switches the provider embed URL (e.g. Vidy -> TMDB 2160p path or Vault Toons query param)
+    const cleanPrev = prevUrl.replace(/([?&])(start|t|time)=\d+/g, '');
+    const cleanNext = nextUrl.replace(/([?&])(start|t|time)=\d+/g, '');
+    if (cleanPrev !== cleanNext) {
+      updateWatchIframe();
+    }
+  }
+
+  const cap = getServerQualityCapability(watchState.selectedServer, watchState.ep);
+  if (opt.id === '2160p') {
+    if (cap.supports2160p) {
+      showToast('✨ 4K (2160p) mode active! Select 2160p in the player Quality menu.', 'success');
+    } else {
+      showToast(`✨ 4K target saved. Current server caps at ${cap.maxLabel}; switch to a 4K-capable server anytime.`, 'info');
+    }
+  } else {
+    showToast(`🎬 Quality preference set to ${opt.label}`, 'info');
+  }
+};
 
 window.setWatchServer = function(serverId) {
   const resolvedId = LEGACY_SERVER_ALIASES[serverId] || serverId;
@@ -2945,6 +3202,8 @@ window.setWatchServer = function(serverId) {
     b.classList.toggle('active', b.dataset.server === resolvedId);
   });
   renderWatchAudioSelector();
+  renderWatchQualitySelector();
+  renderWatchQualityPopup();
   const noticeText = document.getElementById('server-notice-text');
   if (noticeText && watchState.ep) {
     noticeText.textContent = buildServerNoticeText(resolvedId, watchState.ep, isWebSeries, watchState.ep?.category === 'live_action' || watchState.ep?.anime_type === 'Movie');
@@ -3521,6 +3780,7 @@ async function renderWatchPage(episodeId) {
                 ${iframeSandboxAttr}
                 allowfullscreen>
               </iframe>
+              <div class="watch-quality-popup" id="watch-quality-popup" role="dialog" aria-label="Video Quality and Server Selection"></div>
             </div>
 
             <!-- Player Controls Bar -->
@@ -3556,6 +3816,9 @@ async function renderWatchPage(episodeId) {
                   <input type="checkbox" id="autoskip-checkbox" ${watchState.autoSkip ? 'checked' : ''} onchange="toggleWatchAutoSkip()">
                   Auto-Skip <span class="autonext-indicator ${watchState.autoSkip ? 'active' : ''}" id="autoskip-indicator">${watchState.autoSkip ? 'ON' : 'OFF'}</span>
                 </label>
+                <button class="player-ctl-btn quality-ctl-btn ${watchState.quality === '2160p' ? 'is-4k' : ''}" id="watch-quality-btn" onclick="toggleWatchQualityPopup(event)" aria-haspopup="true" aria-expanded="false" title="Video Quality & 4K Mode (Q)">
+                  <i class="fas fa-${watchState.quality === '2160p' ? 'wand-magic-sparkles' : 'sliders'}"></i> Quality: ${getWatchQualityOption(watchState.quality).shortLabel}
+                </button>
                 <button class="player-ctl-btn ${watchState.theater ? 'active' : ''}" id="theater-toggle-btn" onclick="toggleWatchTheater()" title="Theater mode (T)">
                   <i class="fas fa-tv"></i> Theater
                 </button>
@@ -3592,6 +3855,12 @@ async function renderWatchPage(episodeId) {
                 </div>
               </div>
 
+              <div class="selector-row" id="watch-quality-row">
+                <!-- Dynamically rendered via renderWatchQualitySelector() -->
+              </div>
+
+              <div class="quality-cap-note" id="quality-cap-note" style="display:none;"></div>
+
               <div class="selector-row" id="watch-audio-row">
                 <!-- Dynamically rendered via renderWatchAudioSelector() -->
               </div>
@@ -3620,7 +3889,7 @@ async function renderWatchPage(episodeId) {
                 <span id="server-notice-text">
                   ${buildServerNoticeText(watchState.selectedServer, ep, isWebSeries, isLiveMovie)}
                 </span>
-                <span style="margin-left:12px;opacity:0.85;display:inline-block;margin-top:4px;"><kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">N</kbd> Next Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">P</kbd> Prev Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">T</kbd> Theater · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">R</kbd> Reload</span>
+                <span style="margin-left:12px;opacity:0.85;display:inline-block;margin-top:4px;"><kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">N</kbd> Next Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">P</kbd> Prev Ep · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">Q</kbd> Quality · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">T</kbd> Theater · <kbd style="background:rgba(255,255,255,0.12);padding:2px 6px;border-radius:4px;font-size:0.75rem;">R</kbd> Reload</span>
               </div>
             </div>
 
@@ -3715,6 +3984,8 @@ async function renderWatchPage(episodeId) {
     `;
 
     renderWatchTiles();
+    renderWatchQualitySelector();
+    renderWatchQualityPopup();
     renderWatchAudioSelector();
     attachPlayerClickGate();
     startPredictionCountdown(ep);
@@ -7046,6 +7317,9 @@ async function init() {
         } else if (k === 'r') {
           e.preventDefault();
           reloadWatchPlayer();
+        } else if (k === 'q') {
+          e.preventDefault();
+          toggleWatchQualityPopup();
         } else if (k === 'l') {
           e.preventDefault();
           toggleWatchFocusLight();
