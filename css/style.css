@@ -8673,4 +8673,555 @@ a[href*="chaturbate"] {
   }
 }
 
+/* ===== IN-PLAYER HUD & EPISODES OVERLAY (VIDNEST / SERVER 1 ENHANCEMENT) ===== */
+.watch-hud-top {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(9, 10, 16, 0.58);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.watch-hud-bottom {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.watch-player.has-custom-hud .watch-hud-top,
+.watch-player.has-custom-hud .watch-hud-bottom {
+  opacity: 0.86;
+  pointer-events: auto;
+}
+
+.watch-player.has-custom-hud .watch-hud-top:hover,
+.watch-player.has-custom-hud .watch-hud-bottom:hover,
+.watch-player.has-custom-hud:hover .watch-hud-top,
+.watch-player.has-custom-hud:hover .watch-hud-bottom,
+.watch-player.has-custom-hud:focus-within .watch-hud-top,
+.watch-player.has-custom-hud:focus-within .watch-hud-bottom,
+.watch-player.has-custom-hud.hud-intro .watch-hud-top,
+.watch-player.has-custom-hud.hud-intro .watch-hud-bottom,
+.watch-player.has-custom-hud.hud-pinned .watch-hud-top,
+.watch-player.has-custom-hud.hud-pinned .watch-hud-bottom {
+  opacity: 1;
+}
+
+.watch-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #f1f5f9;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.watch-hud-btn:hover,
+.watch-hud-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.watch-hud-btn.is-4k {
+  color: #e9d5ff;
+}
+
+.watch-hud-sub {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  font-weight: 500;
+  padding-left: 2px;
+}
+
+.watch-hud-btn.is-4k .watch-hud-sub {
+  color: #d8b4fe;
+  font-weight: 700;
+}
+
+.watch-hud-episodes-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 15px;
+  border-radius: 999px;
+  background: rgba(12, 13, 21, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.watch-hud-episodes-pill:hover,
+.watch-hud-episodes-pill[aria-expanded="true"] {
+  background: rgba(139, 92, 246, 0.35);
+  border-color: rgba(168, 85, 247, 0.7);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+/* Audio & Subtitles Popover inside player */
+.watch-audio-popup {
+  position: absolute;
+  top: 52px;
+  right: 12px;
+  width: min(330px, calc(100% - 24px));
+  max-height: calc(100% - 66px);
+  overflow-y: auto;
+  background: rgba(13, 14, 22, 0.95);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 13px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.85);
+  z-index: 26;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.97);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+
+.watch-audio-popup.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.wap-section + .wap-section {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wap-note-row {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wap-hint {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: #94a3b8;
+  margin: 0 0 9px;
+}
+
+.wap-vidrift-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(236, 72, 153, 0.28));
+  border: 1px solid rgba(168, 85, 247, 0.55);
+  color: #f3e8ff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.wap-vidrift-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.95;
+}
+
+/* Netflix / VidRift Full-Player Episodes & Seasons Drawer */
+.watch-episodes-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(11, 12, 18, 0.96);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
+}
+
+.watch-episodes-overlay.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.weo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.weo-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.weo-show-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weo-season-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.22);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  white-space: nowrap;
+}
+
+.weo-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.weo-autonext-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.weo-autonext-wrap input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.weo-autonext-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.weo-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background 0.18s ease;
+}
+
+.weo-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 0.18s ease;
+}
+
+.weo-autonext-wrap input:checked + .weo-switch-track {
+  background: var(--accent, #8b5cf6);
+}
+
+.weo-autonext-wrap input:checked + .weo-switch-track .weo-switch-thumb {
+  transform: translateX(16px);
+}
+
+.weo-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.weo-close-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
+
+.weo-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 146px minmax(0, 1fr);
+}
+
+.weo-body.single-season {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.weo-seasons-col {
+  overflow-y: auto;
+  padding: 10px 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.weo-season-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  color: #94a3b8;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.weo-season-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+}
+
+.weo-season-item.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-weight: 700;
+}
+
+.weo-episodes-col {
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weo-ep-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid transparent;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.weo-ep-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.weo-ep-card.active {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(168, 85, 247, 0.45);
+}
+
+.weo-ep-thumb-wrap {
+  position: relative;
+  width: 146px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #171923;
+  flex-shrink: 0;
+}
+
+.weo-ep-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.weo-watched-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.9);
+  color: #fff;
+  font-size: 0.62rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.weo-ep-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.weo-ep-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.weo-ep-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #f8fafc;
+  line-height: 1.35;
+}
+
+.weo-ep-card.active .weo-ep-name {
+  color: #fff;
+  font-weight: 700;
+}
+
+.weo-ep-dur {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.weo-ep-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.weo-filler-badge {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.weo-playing-badge {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(139, 92, 246, 0.25);
+  color: #d8b4fe;
+}
+
+@media (max-width: 640px) {
+  .watch-hud-top {
+    top: 6px;
+    right: 6px;
+    gap: 4px;
+    padding: 4px 6px;
+    max-width: calc(100% - 12px);
+  }
+  .watch-hud-btn {
+    padding: 4px 6px;
+    font-size: 0.7rem;
+    gap: 4px;
+  }
+  .watch-hud-sub {
+    display: none;
+  }
+  .watch-hud-bottom {
+    bottom: 6px;
+  }
+  .watch-hud-episodes-pill {
+    padding: 4px 11px;
+    font-size: 0.72rem;
+  }
+  .watch-audio-popup {
+    top: 42px;
+    right: 6px;
+    width: calc(100% - 12px);
+  }
+  .weo-head {
+    padding: 10px 12px;
+  }
+  .weo-show-title {
+    font-size: 0.88rem;
+  }
+  .weo-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .weo-seasons-col {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .weo-season-item {
+    width: auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+  .weo-episodes-col {
+    padding: 10px 12px;
+  }
+  .weo-ep-thumb-wrap {
+    width: 104px;
+  }
+  .weo-ep-name {
+    font-size: 0.8rem;
+  }
+}
+
 

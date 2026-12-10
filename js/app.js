@@ -64,10 +64,27 @@ window.toggleNavDropdown = function(btn, event) {
   }
 };
 
+function syncPlayerHudPinState() {
+  const wrap = document.getElementById('watch-player-wrap');
+  if (!wrap) return;
+  const anyOpen = Boolean(
+    document.getElementById('watch-quality-popup')?.classList.contains('open') ||
+    document.getElementById('watch-audio-popup')?.classList.contains('open') ||
+    document.getElementById('watch-episodes-overlay')?.classList.contains('open')
+  );
+  wrap.classList.toggle('hud-pinned', anyOpen);
+}
+
 window.closeAllBookmarkAndWatchlistMenus = function() {
   document.querySelectorAll('.bookmark-dropdown-wrap.open, .watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
   document.getElementById('watch-quality-popup')?.classList.remove('open');
   document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('watch-quality-hud-btn')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('watch-audio-popup')?.classList.remove('open');
+  document.getElementById('watch-audio-hud-btn')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('watch-episodes-overlay')?.classList.remove('open');
+  document.getElementById('watch-episodes-hud-btn')?.setAttribute('aria-expanded', 'false');
+  syncPlayerHudPinState();
 };
 
 document.addEventListener('click', function(e) {
@@ -80,9 +97,16 @@ document.addEventListener('click', function(e) {
   if (!e.target.closest('.watchlist-tab-wrap')) {
     document.querySelectorAll('.watchlist-tab-wrap.open').forEach(el => el.classList.remove('open'));
   }
-  if (!e.target.closest('#watch-quality-popup') && !e.target.closest('#watch-quality-btn')) {
+  if (!e.target.closest('#watch-quality-popup') && !e.target.closest('#watch-quality-btn') && !e.target.closest('#watch-quality-hud-btn')) {
     document.getElementById('watch-quality-popup')?.classList.remove('open');
     document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-quality-hud-btn')?.setAttribute('aria-expanded', 'false');
+    syncPlayerHudPinState();
+  }
+  if (!e.target.closest('#watch-audio-popup') && !e.target.closest('#watch-audio-hud-btn')) {
+    document.getElementById('watch-audio-popup')?.classList.remove('open');
+    document.getElementById('watch-audio-hud-btn')?.setAttribute('aria-expanded', 'false');
+    syncPlayerHudPinState();
   }
 });
 
@@ -2394,8 +2418,43 @@ let watchState = {
   adShield: localStorage.getItem('anime_adshield') !== 'false',
   theater: false,
   activeRange: [1, 100],
+  activeOverlaySeasonKey: null,
   searchQuery: ''
 };
+
+// Shared TMDB multi-season episode counts for continuous long-running anime
+const MULTI_SEASON_TMDB_COUNTS = [
+  { slugs: ['one-piece'], tmdbId: 37854, counts: [61, 16, 14, 39, 13, 52, 33, 35, 73, 45, 26, 14, 101, 58, 62, 50, 56, 55, 74, 14, 197, 67, 25], clampLast: true },
+  { slugs: ['naruto', 'naruto-classic'], tmdbId: 46260, counts: [52, 52, 54, 62], clampLast: true },
+  { slugs: ['naruto-shippuden'], tmdbId: 31910, counts: [32, 21, 18, 17, 24, 31, 8, 24, 21, 25, 21, 33, 20, 25, 28, 13, 11, 21, 20, 87], clampLast: true },
+  { slugs: ['bleach', 'bleach-classic'], tmdbId: 30984, counts: [20, 21, 22, 28, 18, 22, 20, 16, 17, 16, 7, 17, 36, 51, 24, 24] },
+  { slugs: ['dragon-ball-z'], tmdbId: 12971, counts: [39, 35, 33, 32, 26, 29, 25, 34, 38] },
+  { slugs: ['hunter-x-hunter', 'hunter-x-hunter-2011'], tmdbId: 46298, counts: [26, 12, 20, 17, 61, 12] },
+  { slugs: ['my-hero-academia'], tmdbId: 65930, counts: [13, 25, 25, 25, 25, 25, 21] },
+  { slugs: ['demon-slayer-kimetsu-no-yaiba'], tmdbId: 85937, counts: [26, 18, 11, 8] },
+  { slugs: ['jujutsu-kaisen'], tmdbId: 95479, counts: [24, 23] },
+  { slugs: ['black-clover'], tmdbId: 73223, counts: [51, 51, 52, 16] },
+  { slugs: ['attack-on-titan'], tmdbId: 1429, counts: [25, 12, 22, 30] }
+];
+
+function findMultiSeasonEntry(animeSlug, tmdbId) {
+  return MULTI_SEASON_TMDB_COUNTS.find(
+    entry => entry.slugs.includes(animeSlug) || (tmdbId && entry.tmdbId === tmdbId)
+  ) || null;
+}
+
+const NATIVE_PLAYER_HUD_SERVERS = new Set([
+  'two-embed',
+  'vidrift-tv',
+  'vidy-anime',
+  'vidy-tv',
+  'vidlink-anime',
+  'autoembed-direct'
+]);
+
+function shouldShowCustomPlayerHud(serverId) {
+  return !NATIVE_PLAYER_HUD_SERVERS.has(serverId);
+}
 
 function formatProgressTime(sec) {
   const s = Math.floor(Number(sec) || 0);
@@ -2412,138 +2471,21 @@ function formatProgressTime(sec) {
 // Universal continuous multi-season episode calculator for TMDB providers (VidLink, 2Embed)
 function getTmdbSeasonAndEpisode(animeSlug, absoluteEpNum, tmdbId, epSeasonNum, epInSeason) {
   const ep = Number(absoluteEpNum) || 1;
-
-  // 1. One Piece (TMDB 37854): 23 seasons
-  if (animeSlug === 'one-piece' || tmdbId === 37854) {
-    const opCounts = [61, 16, 14, 39, 13, 52, 33, 35, 73, 45, 26, 14, 101, 58, 62, 50, 56, 55, 74, 14, 197, 67, 25];
+  const multiEntry = findMultiSeasonEntry(animeSlug, tmdbId);
+  if (multiEntry) {
     let accum = 0;
-    for (let s = 0; s < opCounts.length; s++) {
-      if (ep <= accum + opCounts[s]) {
+    for (let s = 0; s < multiEntry.counts.length; s++) {
+      if (ep <= accum + multiEntry.counts[s]) {
         return { season: s + 1, episode: ep - accum };
       }
-      accum += opCounts[s];
+      accum += multiEntry.counts[s];
     }
-    return { season: 23, episode: Math.max(1, ep - accum) };
-  }
-
-  // 2. Naruto (TMDB 46260): 4 seasons (52, 52, 54, 62)
-  if (animeSlug === 'naruto' || animeSlug === 'naruto-classic' || tmdbId === 46260) {
-    if (ep <= 52) return { season: 1, episode: ep };
-    if (ep <= 104) return { season: 2, episode: ep - 52 };
-    if (ep <= 158) return { season: 3, episode: ep - 104 };
-    return { season: 4, episode: ep - 158 };
-  }
-
-  // 3. Naruto Shippuden (TMDB 31910): 20 seasons
-  if (animeSlug === 'naruto-shippuden' || tmdbId === 31910) {
-    const seasonCounts = [32, 21, 18, 17, 24, 31, 8, 24, 21, 25, 21, 33, 20, 25, 28, 13, 11, 21, 20, 87];
-    let accum = 0;
-    for (let s = 0; s < seasonCounts.length; s++) {
-      if (ep <= accum + seasonCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += seasonCounts[s];
-    }
-    return { season: 20, episode: Math.max(1, ep - 413) };
-  }
-
-  // 4. Bleach (TMDB 30984): 16 seasons
-  if (animeSlug === 'bleach' || animeSlug === 'bleach-classic' || tmdbId === 30984) {
-    const bleachCounts = [20, 21, 22, 28, 18, 22, 20, 16, 17, 16, 7, 17, 36, 51, 24, 24];
-    let accum = 0;
-    for (let s = 0; s < bleachCounts.length; s++) {
-      if (ep <= accum + bleachCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += bleachCounts[s];
+    if (multiEntry.clampLast) {
+      return { season: multiEntry.counts.length, episode: Math.max(1, ep - accum) };
     }
   }
 
-  // 5. Dragon Ball Z (TMDB 12971): 9 seasons
-  if (animeSlug === 'dragon-ball-z' || tmdbId === 12971) {
-    const dbzCounts = [39, 35, 33, 32, 26, 29, 25, 34, 38];
-    let accum = 0;
-    for (let s = 0; s < dbzCounts.length; s++) {
-      if (ep <= accum + dbzCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += dbzCounts[s];
-    }
-  }
-
-  // 6. Hunter x Hunter (TMDB 46298): 6 seasons
-  if (animeSlug === 'hunter-x-hunter' || animeSlug === 'hunter-x-hunter-2011' || tmdbId === 46298) {
-    const hxhCounts = [26, 12, 20, 17, 61, 12];
-    let accum = 0;
-    for (let s = 0; s < hxhCounts.length; s++) {
-      if (ep <= accum + hxhCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += hxhCounts[s];
-    }
-  }
-
-  // 7. My Hero Academia (TMDB 65930): 7 seasons
-  if (animeSlug === 'my-hero-academia' || tmdbId === 65930) {
-    const mhaCounts = [13, 25, 25, 25, 25, 25, 21];
-    let accum = 0;
-    for (let s = 0; s < mhaCounts.length; s++) {
-      if (ep <= accum + mhaCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += mhaCounts[s];
-    }
-  }
-
-  // 8. Demon Slayer (TMDB 85937): 4 seasons
-  if (animeSlug === 'demon-slayer-kimetsu-no-yaiba' || tmdbId === 85937) {
-    const dsCounts = [26, 18, 11, 8];
-    let accum = 0;
-    for (let s = 0; s < dsCounts.length; s++) {
-      if (ep <= accum + dsCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += dsCounts[s];
-    }
-  }
-
-  // 9. Jujutsu Kaisen (TMDB 95479): 2 seasons
-  if (animeSlug === 'jujutsu-kaisen' || tmdbId === 95479) {
-    const jjkCounts = [24, 23];
-    let accum = 0;
-    for (let s = 0; s < jjkCounts.length; s++) {
-      if (ep <= accum + jjkCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += jjkCounts[s];
-    }
-  }
-
-  // 10. Black Clover (TMDB 73223): 4 seasons
-  if (animeSlug === 'black-clover' || tmdbId === 73223) {
-    const bcCounts = [51, 51, 52, 16];
-    let accum = 0;
-    for (let s = 0; s < bcCounts.length; s++) {
-      if (ep <= accum + bcCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += bcCounts[s];
-    }
-  }
-
-  // 11. Attack on Titan (TMDB 1429): 4 seasons
-  if (animeSlug === 'attack-on-titan' || tmdbId === 1429) {
-    const aotCounts = [25, 12, 22, 30];
-    let accum = 0;
-    for (let s = 0; s < aotCounts.length; s++) {
-      if (ep <= accum + aotCounts[s]) {
-        return { season: s + 1, episode: ep - accum };
-      }
-      accum += aotCounts[s];
-    }
-  }
-
-  // 12. Solo Leveling Season 2 (TMDB 127532): Season 2
+  // Solo Leveling Season 2 (TMDB 127532): Season 2
   if (animeSlug === 'solo-leveling-season-2' || animeSlug === 'solo-leveling-season-2-arise-from-the-shadow') {
     return { season: 2, episode: ep };
   }
@@ -3141,6 +3083,374 @@ function renderWatchQualityPopup() {
   `;
 }
 
+function getAudioTrackInfoForEp(ep) {
+  if (!ep) return { isOfficial: false, isIndian: false, isWebSeriesOrLive: false, hasHindi: false };
+  const isOfficial = watchState.selectedServer === 'official';
+  const isKapilShow = ep.anime_slug === 'the-great-indian-kapil-show';
+  const isAnime = ep.category === 'anime' || Boolean(ep.anilist_id);
+  const isLiveMovie = (ep.category === 'live_action' || (ep.anime_type === 'Movie' && !ep.anilist_id)) && !isAnime;
+  const isWebSeries = !isAnime && (ep.category === 'series' || ep.category === 'kdrama' || ep.category === 'cdrama' || ep.category === 'drama' || isKapilShow || ep.anime_type === 'ONA');
+  const isWebSeriesOrLive = isWebSeries || isLiveMovie;
+  const isIndian = isIndianTitle(ep);
+  const hasHindi = Boolean(
+    ep.has_hindi_dub ||
+    ep.audio_language === 'Hindi' ||
+    HINDI_DUBBED_SLUGS.has(ep.anime_slug)
+  );
+  return { isOfficial, isIndian, isWebSeriesOrLive, hasHindi };
+}
+
+function buildWatchSeasonGroups(ep, allEpisodes) {
+  const list = Array.isArray(allEpisodes) ? allEpisodes : [];
+  if (!list.length) return [];
+
+  const distinctSeasons = Array.from(
+    new Set(list.map(e => Number(e.season_number)).filter(n => Number.isFinite(n) && n > 0))
+  ).sort((a, b) => a - b);
+
+  // Case 1: Series/shows with explicit multi-season numbers in episodes
+  if (distinctSeasons.length > 1) {
+    return distinctSeasons.map(sNum => {
+      const eps = list.filter(e => Number(e.season_number) === sNum);
+      return {
+        key: `s-${sNum}`,
+        label: `Season ${sNum}`,
+        seasonNumber: sNum,
+        episodes: eps,
+        containsActive: eps.some(e => e.id === ep.id)
+      };
+    });
+  }
+
+  // Case 2: Continuous TMDB multi-season anime (e.g. One Piece S1..S23, Naruto Shippuden S1..S20)
+  const multiEntry = findMultiSeasonEntry(ep.anime_slug, ep.tmdb_id);
+  if (multiEntry && list.length > 1) {
+    const groups = [];
+    let accum = 0;
+    for (let s = 0; s < multiEntry.counts.length; s++) {
+      const start = accum + 1;
+      const end = accum + multiEntry.counts[s];
+      accum = end;
+      const slice = list
+        .filter(item => Number(item.number) >= start && Number(item.number) <= end)
+        .map(item => ({ ...item, displayNumber: Number(item.number) - start + 1 }));
+      if (slice.length > 0) {
+        groups.push({
+          key: `tmdb-${s + 1}`,
+          label: `Season ${s + 1}`,
+          seasonNumber: s + 1,
+          episodes: slice,
+          containsActive: slice.some(e => e.id === ep.id)
+        });
+      }
+    }
+    const overflow = list.filter(item => Number(item.number) > accum);
+    if (overflow.length > 0) {
+      const last = groups[groups.length - 1];
+      if (last) {
+        overflow.forEach(item => last.episodes.push({ ...item, displayNumber: Number(item.number) }));
+        if (overflow.some(e => e.id === ep.id)) last.containsActive = true;
+      } else {
+        groups.push({
+          key: 's-1',
+          label: 'Season 1',
+          seasonNumber: 1,
+          episodes: overflow,
+          containsActive: overflow.some(e => e.id === ep.id)
+        });
+      }
+    }
+    if (groups.length > 0) return groups;
+  }
+
+  // Case 3: Linked DB seasons across separate entries (e.g. Solo Leveling S1 / S2)
+  if (Array.isArray(ep.seasons) && ep.seasons.length > 1) {
+    return ep.seasons.map((s, idx) => {
+      const isCurrent = Boolean(s.is_active);
+      return {
+        key: isCurrent ? `db-active-${idx}` : `db-link-${s.id || idx}`,
+        label: s.season_title || `Season ${s.season_number || idx + 1}`,
+        seasonNumber: s.season_number || idx + 1,
+        episodes: isCurrent ? list : [],
+        navTarget: !isCurrent ? (s.first_episode_id ? `/watch/${s.first_episode_id}` : `/anime/${s.slug}`) : null,
+        containsActive: isCurrent
+      };
+    });
+  }
+
+  // Case 4: Long single-list anime (>50 eps) grouped by 100s, else single Season 1
+  if (list.length > 50) {
+    const ranges = generateEpisodeRanges(list.length, 100);
+    return ranges.map(([start, end]) => {
+      const slice = list.filter(item => Number(item.number) >= start && Number(item.number) <= end);
+      return {
+        key: `r-${start}-${end}`,
+        label: `Eps ${start}–${end}`,
+        episodes: slice,
+        containsActive: slice.some(e => e.id === ep.id)
+      };
+    }).filter(g => g.episodes.length > 0);
+  }
+
+  return [{
+    key: 's-1',
+    label: ep.season_number ? `Season ${ep.season_number}` : 'Season 1',
+    seasonNumber: ep.season_number || 1,
+    episodes: list,
+    containsActive: true
+  }];
+}
+
+function renderWatchPlayerHud() {
+  const wrap = document.getElementById('watch-player-wrap');
+  const topEl = document.getElementById('watch-hud-top');
+  const bottomEl = document.getElementById('watch-hud-bottom');
+  if (!wrap || !watchState.ep) return;
+
+  const showHud = shouldShowCustomPlayerHud(watchState.selectedServer);
+  wrap.classList.toggle('has-custom-hud', showHud);
+
+  if (topEl) {
+    if (!showHud) {
+      topEl.innerHTML = '';
+    } else {
+      const qOpt = getWatchQualityOption(watchState.quality);
+      const qText = qOpt.is4k ? '4K · 2160p' : (qOpt.id === 'auto' ? 'Auto · HD' : qOpt.shortLabel);
+      const nextEp = watchState.ep.nextEpisode;
+      topEl.innerHTML = `
+        <button type="button" class="watch-hud-btn ${qOpt.is4k ? 'is-4k' : ''}" id="watch-quality-hud-btn" onclick="toggleWatchQualityPopup(event)" aria-haspopup="true" aria-expanded="false" title="Quality &amp; Server Selection (Q)">
+          <i class="fas fa-sliders"></i>
+          <span>Quality</span>
+          <span class="watch-hud-sub">${escapeHtml(qText)}</span>
+        </button>
+        <button type="button" class="watch-hud-btn" id="watch-audio-hud-btn" onclick="toggleWatchAudioPopup(event)" aria-haspopup="true" aria-expanded="false" title="Audio &amp; Subtitles">
+          <i class="fas fa-closed-captioning"></i>
+          <span>Audio &amp; Subtitles</span>
+        </button>
+        ${nextEp ? `
+          <button type="button" class="watch-hud-btn" id="watch-next-hud-btn" onclick="event.stopPropagation(); navigateTo('/watch/${nextEp.id}'); showToast('Playing Next: Episode ${nextEp.number}', 'info');" title="Next Episode (N)">
+            <i class="fas fa-forward-step"></i>
+            <span>Next Episode</span>
+          </button>
+        ` : ''}
+      `;
+    }
+  }
+
+  if (bottomEl) {
+    const hasEpisodesDrawer = watchState.allEpisodes.length > 1 || (watchState.ep.seasons?.length || 0) > 1;
+    if (!showHud || !hasEpisodesDrawer) {
+      bottomEl.innerHTML = '';
+    } else {
+      const isOpen = document.getElementById('watch-episodes-overlay')?.classList.contains('open');
+      bottomEl.innerHTML = `
+        <button type="button" class="watch-hud-episodes-pill" id="watch-episodes-hud-btn" onclick="toggleWatchEpisodesOverlay(event)" aria-haspopup="true" aria-expanded="${isOpen ? 'true' : 'false'}" title="Browse Seasons &amp; Episodes (E)">
+          <span>Episodes</span>
+          <i class="fas fa-chevron-up"></i>
+        </button>
+      `;
+    }
+  }
+}
+
+function renderWatchAudioPopup() {
+  const popup = document.getElementById('watch-audio-popup');
+  if (!popup || !watchState.ep) return;
+  const info = getAudioTrackInfoForEp(watchState.ep);
+  const { list } = getActiveServersForWatchEp(watchState.ep);
+  const vidriftServerId = info.isWebSeriesOrLive ? 'vidrift-tv' : 'two-embed';
+  const hasVidrift = list.some(s => s.id === vidriftServerId);
+
+  const trackButtons = info.isOfficial
+    ? `<div class="wap-note-row"><i class="fas fa-circle-check"></i> Official Stream manages audio &amp; captions inside the player.</div>`
+    : `
+      ${info.hasHindi || info.isIndian ? `
+        <button type="button" class="wq-item ${watchState.audio === 'hindi' ? 'active' : ''}" onclick="setWatchAudio('hindi'); renderWatchAudioPopup();">
+          <span class="wq-item-main">🇮🇳 Hindi Audio</span>
+          <span class="wq-item-sub">${info.isIndian ? 'Original' : 'Hindi Dub'}</span>
+        </button>
+      ` : ''}
+      <button type="button" class="wq-item ${watchState.audio === 'sub' ? 'active' : ''}" onclick="setWatchAudio('sub'); renderWatchAudioPopup();">
+        <span class="wq-item-main">SUB · Original Audio</span>
+        <span class="wq-item-sub">English Subtitles</span>
+      </button>
+      <button type="button" class="wq-item ${watchState.audio === 'dub' ? 'active' : ''}" onclick="setWatchAudio('dub'); renderWatchAudioPopup();">
+        <span class="wq-item-main">DUB · English Audio</span>
+        <span class="wq-item-sub">Optional CC</span>
+      </button>
+    `;
+
+  popup.innerHTML = `
+    <div class="wq-popup-head">
+      <div class="wq-popup-title"><i class="fas fa-closed-captioning"></i> Audio &amp; Subtitles</div>
+      <button type="button" class="wq-popup-close" onclick="toggleWatchAudioPopup(event, false)" aria-label="Close audio &amp; subtitles menu"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div class="wap-section">
+      <div class="wq-col-label">AUDIO TRACK</div>
+      <div class="wq-list">${trackButtons}</div>
+    </div>
+    <div class="wap-section wap-subs-tip">
+      <div class="wq-col-label">SUBTITLE DISPLAY</div>
+      <p class="wap-hint">Use the player's bottom-right <strong>CC / Settings</strong> icon to switch or customize subtitle tracks inside VidNest.</p>
+      ${hasVidrift && watchState.selectedServer !== vidriftServerId ? `
+        <button type="button" class="wap-vidrift-btn" onclick="setWatchServer('${vidriftServerId}'); toggleWatchAudioPopup(event, false); showToast('Switched to VidRift HD for clean white dialogue subs &amp; 50+ languages', 'success');">
+          <i class="fas fa-wand-magic-sparkles"></i> Switch to VidRift HD (Transparent 50+ Subs)
+        </button>
+      ` : ''}
+    </div>
+  `;
+}
+
+window.toggleWatchAudioPopup = function(event, forceState) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const popup = document.getElementById('watch-audio-popup');
+  const btn = document.getElementById('watch-audio-hud-btn');
+  if (!popup) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : !popup.classList.contains('open');
+  if (isOpen) {
+    document.getElementById('watch-quality-popup')?.classList.remove('open');
+    document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-quality-hud-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-episodes-overlay')?.classList.remove('open');
+    document.getElementById('watch-episodes-hud-btn')?.setAttribute('aria-expanded', 'false');
+    renderWatchAudioPopup();
+  }
+  popup.classList.toggle('open', isOpen);
+  if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  syncPlayerHudPinState();
+};
+
+function renderWatchEpisodesOverlay() {
+  const overlay = document.getElementById('watch-episodes-overlay');
+  if (!overlay || !watchState.ep) return;
+  const ep = watchState.ep;
+  const { isWebSeriesOrLive } = getAudioTrackInfoForEp(ep);
+  const groups = buildWatchSeasonGroups(ep, watchState.allEpisodes);
+  if (!groups.length) return;
+
+  let activeGroup = groups.find(g => g.key === watchState.activeOverlaySeasonKey);
+  if (!activeGroup) {
+    activeGroup = groups.find(g => g.containsActive) || groups[0];
+    watchState.activeOverlaySeasonKey = activeGroup.key;
+  }
+
+  const fallbackThumb = ep.banner_image || ep.anime_cover || ep.cover_image || '/images/default-cover.png';
+  const defaultDur = isWebSeriesOrLive ? '45 min' : '24 min';
+  const showSeasonsSidebar = groups.length > 1;
+
+  overlay.innerHTML = `
+    <div class="weo-head">
+      <div class="weo-title-group">
+        <span class="weo-show-title">${escapeHtml(ep.anime_title || ep.title || 'Episodes')}</span>
+        ${activeGroup ? `<span class="weo-season-tag">${escapeHtml(activeGroup.label)}</span>` : ''}
+      </div>
+      <div class="weo-head-actions">
+        <label class="weo-autonext-wrap" title="Automatically advance when episode ends">
+          <span class="weo-autonext-label">Auto next</span>
+          <input type="checkbox" id="weo-autonext-checkbox" ${watchState.autoNext ? 'checked' : ''} onchange="toggleWatchAutoNext(this.checked)">
+          <span class="weo-switch-track"><span class="weo-switch-thumb"></span></span>
+        </label>
+        <button type="button" class="weo-close-btn" onclick="toggleWatchEpisodesOverlay(event, false)" aria-label="Close episodes drawer"><i class="fas fa-xmark"></i></button>
+      </div>
+    </div>
+    <div class="weo-body ${showSeasonsSidebar ? '' : 'single-season'}">
+      ${showSeasonsSidebar ? `
+        <div class="weo-seasons-col" id="weo-seasons-col">
+          ${groups.map(g => `
+            <button type="button"
+                    class="weo-season-item ${g.key === activeGroup.key ? 'active' : ''}"
+                    data-season-key="${escapeHtml(g.key)}"
+                    onclick="selectWatchOverlaySeason('${escapeHtml(g.key)}')">
+              ${escapeHtml(g.label)}
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+      <div class="weo-episodes-col" id="weo-episodes-col">
+        ${activeGroup.episodes.map(item => {
+          const isCurrent = item.id === ep.id;
+          const isWatched = isEpisodeWatched(item.id, watchState.watchedEpisodeIds);
+          const hasSeasonEpNum = Boolean(item.episode_in_season);
+          const epDisplayNum = hasSeasonEpNum ? item.episode_in_season : item.number;
+          const subSeasonLabel = activeGroup.seasonNumber && item.displayNumber
+            ? `S${activeGroup.seasonNumber} · E${item.displayNumber}`
+            : `Episode ${item.number}`;
+          const cleanTitle = (item.title || `Episode ${epDisplayNum}`).replace(/^\[[^\]]+\]\s*/, '');
+          const thumbSrc = item.thumbnail || fallbackThumb;
+          const durLabel = item.duration || defaultDur;
+          return `
+            <a href="/watch/${item.id}"
+               class="weo-ep-card ${isCurrent ? 'active' : ''} ${isWatched ? 'watched' : ''}"
+               onclick="event.preventDefault(); document.getElementById('watch-episodes-overlay')?.classList.remove('open'); syncPlayerHudPinState(); navigateTo('/watch/${item.id}');">
+              <div class="weo-ep-thumb-wrap">
+                <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(cleanTitle)}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallbackThumb)}';">
+                ${isWatched ? `<span class="weo-watched-dot" title="Watched"><i class="fas fa-check"></i></span>` : ''}
+              </div>
+              <div class="weo-ep-info">
+                <div class="weo-ep-title-row">
+                  <span class="weo-ep-name">${epDisplayNum}. ${escapeHtml(cleanTitle)}</span>
+                  <span class="weo-ep-dur">${escapeHtml(durLabel)}</span>
+                </div>
+                <div class="weo-ep-meta">
+                  <span>${escapeHtml(subSeasonLabel)}</span>
+                  ${item.filler ? `<span class="weo-filler-badge">FILLER</span>` : ''}
+                  ${isCurrent ? `<span class="weo-playing-badge">Playing</span>` : ''}
+                </div>
+              </div>
+            </a>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  setTimeout(() => {
+    overlay.querySelector('.weo-season-item.active')?.scrollIntoView({ block: 'nearest' });
+    overlay.querySelector('.weo-ep-card.active')?.scrollIntoView({ block: 'nearest' });
+  }, 30);
+}
+
+window.selectWatchOverlaySeason = function(seasonKey) {
+  if (!watchState.ep) return;
+  const groups = buildWatchSeasonGroups(watchState.ep, watchState.allEpisodes);
+  const chosen = groups.find(g => g.key === seasonKey);
+  if (!chosen) return;
+  if (chosen.navTarget) {
+    document.getElementById('watch-episodes-overlay')?.classList.remove('open');
+    syncPlayerHudPinState();
+    navigateTo(chosen.navTarget);
+    return;
+  }
+  watchState.activeOverlaySeasonKey = chosen.key;
+  renderWatchEpisodesOverlay();
+};
+
+window.toggleWatchEpisodesOverlay = function(event, forceState) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const overlay = document.getElementById('watch-episodes-overlay');
+  const btn = document.getElementById('watch-episodes-hud-btn');
+  if (!overlay) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : !overlay.classList.contains('open');
+  if (isOpen) {
+    document.getElementById('watch-quality-popup')?.classList.remove('open');
+    document.getElementById('watch-quality-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-quality-hud-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-audio-popup')?.classList.remove('open');
+    document.getElementById('watch-audio-hud-btn')?.setAttribute('aria-expanded', 'false');
+    watchState.activeOverlaySeasonKey = null;
+    renderWatchEpisodesOverlay();
+  }
+  overlay.classList.toggle('open', isOpen);
+  if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  syncPlayerHudPinState();
+};
+
 window.toggleWatchQualityPopup = function(event, forceState) {
   if (event) {
     event.preventDefault();
@@ -3148,13 +3458,20 @@ window.toggleWatchQualityPopup = function(event, forceState) {
   }
   const popup = document.getElementById('watch-quality-popup');
   const btn = document.getElementById('watch-quality-btn');
+  const hudBtn = document.getElementById('watch-quality-hud-btn');
   if (!popup) return;
   const isOpen = typeof forceState === 'boolean' ? forceState : !popup.classList.contains('open');
   if (isOpen) {
+    document.getElementById('watch-audio-popup')?.classList.remove('open');
+    document.getElementById('watch-audio-hud-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('watch-episodes-overlay')?.classList.remove('open');
+    document.getElementById('watch-episodes-hud-btn')?.setAttribute('aria-expanded', 'false');
     renderWatchQualityPopup();
   }
   popup.classList.toggle('open', isOpen);
   if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  if (hudBtn) hudBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  syncPlayerHudPinState();
 };
 
 window.setWatchQuality = function(qualityId) {
@@ -3165,6 +3482,7 @@ window.setWatchQuality = function(qualityId) {
 
   renderWatchQualitySelector();
   renderWatchQualityPopup();
+  renderWatchPlayerHud();
 
   if (watchState.ep) {
     const nextUrl = buildStreamUrl(watchState.ep, watchState.selectedServer, watchState.audio, 0);
@@ -3209,6 +3527,8 @@ window.setWatchServer = function(serverId) {
   renderWatchAudioSelector();
   renderWatchQualitySelector();
   renderWatchQualityPopup();
+  renderWatchPlayerHud();
+  syncPlayerHudPinState();
   const noticeText = document.getElementById('server-notice-text');
   if (noticeText && watchState.ep) {
     noticeText.textContent = buildServerNoticeText(resolvedId, watchState.ep, isWebSeries, watchState.ep?.category === 'live_action' || watchState.ep?.anime_type === 'Movie');
@@ -3224,6 +3544,10 @@ window.setWatchServer = function(serverId) {
     }
   }
   updateWatchIframe();
+  if (document.getElementById('watch-audio-popup')?.classList.contains('open')) {
+    renderWatchAudioPopup();
+  }
+  renderWatchPlayerHud();
 };
 
 window.setWatchAudio = function(audioMode) {
@@ -3277,6 +3601,10 @@ window.setWatchAudio = function(audioMode) {
     }
   }
   updateWatchIframe();
+  if (document.getElementById('watch-audio-popup')?.classList.contains('open')) {
+    renderWatchAudioPopup();
+  }
+  renderWatchPlayerHud();
 };
 
 window.reloadWatchPlayer = function() {
@@ -3336,11 +3664,15 @@ function syncIframeAutoSkip(frame) {
   }
 }
 
-window.toggleWatchAutoNext = function() {
+window.toggleWatchAutoNext = function(explicitState) {
   const input = document.getElementById('autonext-checkbox');
-  watchState.autoNext = input ? input.checked : !watchState.autoNext;
+  watchState.autoNext = typeof explicitState === 'boolean'
+    ? explicitState
+    : (input ? input.checked : !watchState.autoNext);
   localStorage.setItem('anime_autonext', String(watchState.autoNext));
   syncToggleIndicator('autonext-checkbox', 'autonext-indicator', watchState.autoNext);
+  const weoCb = document.getElementById('weo-autonext-checkbox');
+  if (weoCb && weoCb.checked !== watchState.autoNext) weoCb.checked = watchState.autoNext;
   if (!watchState.autoNext) window.cancelAutoNext();
   showToast(watchState.autoNext ? 'Auto-Next enabled: advances when episode ends' : 'Auto-Next disabled', 'info');
 };
@@ -3578,6 +3910,7 @@ async function renderWatchPage(episodeId) {
     watchState.ep = ep;
     watchState.allEpisodes = ep.episodes && ep.episodes.length > 0 ? ep.episodes : [{ id: ep.id, number: ep.number, title: ep.title, filler: ep.filler }];
     watchState.searchQuery = '';
+    watchState.activeOverlaySeasonKey = null;
 
     const totalEps = watchState.allEpisodes.length;
     watchState.activeRange = calcEpisodeRange(ep.number, totalEps, 100);
@@ -3762,7 +4095,7 @@ async function renderWatchPage(episodeId) {
         <div class="watch-layout">
           <div class="watch-main-col">
             <!-- Video Player -->
-            <div class="watch-player" id="watch-player-wrap">
+            <div class="watch-player ${shouldShowCustomPlayerHud(watchState.selectedServer) ? 'has-custom-hud hud-intro' : ''}" id="watch-player-wrap">
               <div class="watch-player-loader" id="player-loader">
                 <div class="loader-ring"></div>
                 <span style="font-size:0.85rem;color:var(--text-secondary);font-weight:600;">Loading stream...</span>
@@ -3785,7 +4118,11 @@ async function renderWatchPage(episodeId) {
                 ${iframeSandboxAttr}
                 allowfullscreen>
               </iframe>
+              <div class="watch-hud-top" id="watch-hud-top" aria-label="In-player controls"></div>
+              <div class="watch-hud-bottom" id="watch-hud-bottom"></div>
               <div class="watch-quality-popup" id="watch-quality-popup" role="dialog" aria-label="Video Quality and Server Selection"></div>
+              <div class="watch-audio-popup" id="watch-audio-popup" role="dialog" aria-label="Audio and Subtitles Selection"></div>
+              <div class="watch-episodes-overlay" id="watch-episodes-overlay" role="dialog" aria-label="Episodes and Seasons Drawer"></div>
             </div>
 
             <!-- Player Controls Bar -->
@@ -3992,6 +4329,11 @@ async function renderWatchPage(episodeId) {
     renderWatchQualitySelector();
     renderWatchQualityPopup();
     renderWatchAudioSelector();
+    renderWatchPlayerHud();
+    if (window._watchHudIntroTimer) clearTimeout(window._watchHudIntroTimer);
+    window._watchHudIntroTimer = setTimeout(() => {
+      document.getElementById('watch-player-wrap')?.classList.remove('hud-intro');
+    }, 3500);
     attachPlayerClickGate();
     startPredictionCountdown(ep);
 
@@ -7325,6 +7667,9 @@ async function init() {
         } else if (k === 'q') {
           e.preventDefault();
           toggleWatchQualityPopup();
+        } else if (k === 'e') {
+          e.preventDefault();
+          toggleWatchEpisodesOverlay();
         } else if (k === 'l') {
           e.preventDefault();
           toggleWatchFocusLight();
