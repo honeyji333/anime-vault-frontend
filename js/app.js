@@ -677,15 +677,24 @@ const ANIME_SERVERS = [
     provider: 'VidRift Titan/Lyra (50+ Subtitles, Zero Popups)',
     audio: ['sub', 'dub'],
     build: (ctx) => {
-      const { anilistId, tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
+      const { anilistId, tmdbId, episode, tmdbEpisode, season, isMovie, audio } = ctx;
+      const qp = new URLSearchParams();
+      if (!isMovie) qp.set('provider', audio === 'dub' ? 'animedub' : 'anime');
+      else if (audio === 'dub') qp.set('provider', 'animedub');
+      if (typeof watchState !== 'undefined') {
+        qp.set('autoskip', watchState.autoSkip ? '1' : '0');
+        qp.set('autonext', watchState.autoNext ? '1' : '0');
+      }
+      const qs = qp.toString();
+      const suffix = qs ? `?${qs}` : '';
       if (isMovie && tmdbId) {
-        return `https://embed.vidrift.net/embed/movie/${tmdbId}`;
+        return `https://embed.vidrift.net/embed/movie/${tmdbId}${suffix}`;
       }
       if (tmdbId) {
-        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
+        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}${suffix}`;
       }
       if (anilistId) {
-        return `https://embed.vidrift.net/embed/anilist/${anilistId}/${episode}`;
+        return `https://embed.vidrift.net/embed/anilist/${anilistId}/${episode}${suffix}`;
       }
       return buildVidyUrl(ctx);
     }
@@ -2993,7 +3002,7 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K [0 Ads], Server 2: VidZee PRO [0 Ads], Server 3: AutoEmbed 4K, Server 4: Vidy 4K / 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
   }
   if (serverId === 'vidnest-anime') {
-    return 'Streaming on VidNest HD backup (upstream blocks popup sandbox so external ads may appear). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for popup-free viewing.';
+    return 'Streaming on VidNest HD backup (upstream blocks popup sandbox and can have brief HLS segment gaps in some Dub episodes like Ep 500 at 8:30–8:35). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for gap-free, popup-free playback.';
   }
   return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift HD [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: AutoEmbed PRO, Server 4: VidZee PRO [0 Popups]). Switch servers or SUB/DUB anytime.';
 }
@@ -3752,7 +3761,7 @@ window.toggleWatchAutoSkip = function() {
   const frame = document.getElementById('watch-iframe');
   const frameSrc = frame?.getAttribute('src') || '';
   const syncedInPlace = syncIframeAutoSkip(frame);
-  const supportsUrlParam = frameSrc.includes('autoSkip=');
+  const supportsUrlParam = /autoSkip=/i.test(frameSrc);
   if (!syncedInPlace && supportsUrlParam) {
     updateWatchIframe();
   }
