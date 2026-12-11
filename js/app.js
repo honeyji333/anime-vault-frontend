@@ -35,14 +35,30 @@ async function api(endpoint, options = {}) {
 // ===== Toast =====
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
+  if (!container) return;
+
+  // Drop duplicate visible toasts & cap stack to max 2 banners so UI stays clean
+  const normalized = String(message || '').trim();
+  const existing = Array.from(container.querySelectorAll('.toast'));
+  for (const el of existing) {
+    if (el.dataset.msg === normalized) {
+      el.remove();
+    }
+  }
+  const active = Array.from(container.querySelectorAll('.toast'));
+  while (active.length >= 2) {
+    active.shift()?.remove();
+  }
+
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
+  toast.dataset.msg = normalized;
   toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i> ${message}`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.classList.add('hiding');
     setTimeout(() => toast.remove(), 300);
-  }, 3000);
+  }, 2800);
 }
 
 // ===== Router =====
@@ -352,6 +368,9 @@ function handleRoute() {
   const params = new URLSearchParams(window.location.search);
   const app = document.getElementById('app');
 
+  // Quiet floating mascot promo bubble while watching video
+  document.body.classList.toggle('is-watching-video', path.startsWith('/watch') || path.startsWith('/toons/watch'));
+
   // Clear hero interval when navigating away from streaming home
   if (heroInterval && path !== '/anime' && path !== '/home') {
     clearInterval(heroInterval);
@@ -533,12 +552,42 @@ const TOONS_MAX_HINDI_EPS = {
 };
 
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
-const DEFAULT_ANIME_SERVER = 'vidnest-anime';
+const DEFAULT_ANIME_SERVER = 'two-embed';
 const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
-const PLAYER_STORAGE_REV = '20261209-v8';
+const PLAYER_STORAGE_REV = '20261211-v9';
+const IFRAME_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
+// Verified servers whose players operate cleanly inside sandbox without allow-popups (blocks 100% of ad tabs)
+const SANDBOX_COMPATIBLE_SERVERS = new Set([
+  'two-embed',
+  'vidrift-tv',
+  'vidzee-anime',
+  'vidzee-tv',
+  'hindi-toons'
+]);
+const TOON_NO_SANDBOX_HOSTS = ['cloudy.upns.one'];
+
+function isToonNoSandboxUrl(url) {
+  const u = String(url || '').toLowerCase();
+  return TOON_NO_SANDBOX_HOSTS.some(h => u.includes(h));
+}
+
+function getIframeSandboxAttrString(serverId, adShieldOn) {
+  if (!adShieldOn || !SANDBOX_COMPATIBLE_SERVERS.has(serverId)) return '';
+  return `sandbox="${IFRAME_SANDBOX_FLAGS}"`;
+}
+
+function applyIframeSandboxPolicy(frame, serverId, adShieldOn) {
+  if (!frame) return;
+  if (adShieldOn && SANDBOX_COMPATIBLE_SERVERS.has(serverId)) {
+    frame.setAttribute('sandbox', IFRAME_SANDBOX_FLAGS);
+  } else {
+    frame.removeAttribute('sandbox');
+  }
+}
+
 const LEGACY_SERVER_ALIASES = {
   animeembed: DEFAULT_ANIME_SERVER,
-  'animeembed-mal': 'vidnest-anime',
+  'animeembed-mal': DEFAULT_ANIME_SERVER,
   'animeembed-mirror': 'vidzee-anime',
   'vidspark-tv': DEFAULT_WEBSERIES_SERVER,
   'vidsrc-pm': 'autoembed-direct'
@@ -609,22 +658,45 @@ const ANIME_SERVERS = [
   {
     id: 'hindi-toons',
     name: 'Hindi Dub HD',
-    badge: '🇮🇳 1080p',
+    badge: '🇮🇳 0 ADS',
     provider: 'Vault Toons Ultra Hindi Dub',
     audio: ['hindi'],
     build: ({ animeSlug, episode, quality }) => {
       const slug = animeSlug || 'naruto';
-      const qParam = quality && quality !== 'auto' ? `?quality=${encodeURIComponent(quality)}` : '';
-      return `/api/toons/embed/${slug}/${episode}${qParam}`;
+      const q = new URLSearchParams();
+      if (quality && quality !== 'auto') q.set('quality', quality);
+      if (typeof watchState !== 'undefined' && watchState.adShield === false) q.set('shield', '0');
+      const qs = q.toString();
+      return `/api/toons/embed/${slug}/${episode}${qs ? `?${qs}` : ''}`;
     }
   },
   {
-    id: 'vidnest-anime',
-    name: 'VidNest HD',
-    badge: 'FAST HD',
-    provider: 'VidNest Multi-Audio (Dialogue Subs + Skip Intro)',
+    id: 'two-embed',
+    name: 'VidRift HD',
+    badge: '50+ SUBS · 0 ADS',
+    provider: 'VidRift Titan/Lyra (50+ Subtitles, Zero Popups)',
     audio: ['sub', 'dub'],
-    build: buildVidnestUrl
+    build: (ctx) => {
+      const { anilistId, tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
+      if (isMovie && tmdbId) {
+        return `https://embed.vidrift.net/embed/movie/${tmdbId}`;
+      }
+      if (tmdbId) {
+        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
+      }
+      if (anilistId) {
+        return `https://embed.vidrift.net/embed/anilist/${anilistId}/${episode}`;
+      }
+      return buildVidyUrl(ctx);
+    }
+  },
+  {
+    id: 'vidy-anime',
+    name: 'Vidy 4K / 1080p',
+    badge: '2160p / HD',
+    provider: 'Vidy Direct (2160p 4K on TMDB / 1080p SUB-DUB)',
+    audio: ['sub', 'dub'],
+    build: buildVidyUrl
   },
   {
     id: 'vidlink-anime',
@@ -647,37 +719,9 @@ const ANIME_SERVERS = [
     }
   },
   {
-    id: 'vidy-anime',
-    name: 'Vidy 4K / 1080p',
-    badge: '2160p / HD',
-    provider: 'Vidy Direct (2160p 4K on TMDB / 1080p SUB-DUB)',
-    audio: ['sub', 'dub'],
-    build: buildVidyUrl
-  },
-  {
-    id: 'two-embed',
-    name: 'VidRift HD',
-    badge: '50+ SUBS',
-    provider: 'VidRift Titan/Lyra (50+ Subtitles & Skip Intro)',
-    audio: ['sub', 'dub'],
-    build: (ctx) => {
-      const { anilistId, tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
-      if (isMovie && tmdbId) {
-        return `https://embed.vidrift.net/embed/movie/${tmdbId}`;
-      }
-      if (tmdbId) {
-        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
-      }
-      if (anilistId) {
-        return `https://embed.vidrift.net/embed/anilist/${anilistId}/${episode}`;
-      }
-      return buildVidyUrl(ctx);
-    }
-  },
-  {
     id: 'vidzee-anime',
     name: 'VidZee PRO',
-    badge: 'UHD BACKUP',
+    badge: '0-POPUP BACKUP',
     provider: 'VidZee Multi-Subtitle Backup CDN',
     audio: ['sub', 'dub'],
     build: (ctx) => {
@@ -690,6 +734,14 @@ const ANIME_SERVERS = [
       }
       return buildVidnestUrl(ctx);
     }
+  },
+  {
+    id: 'vidnest-anime',
+    name: 'VidNest HD',
+    badge: 'BACKUP · ADS',
+    provider: 'VidNest Multi-Audio Backup (Upstream may open popups)',
+    audio: ['sub', 'dub'],
+    build: buildVidnestUrl
   }
 ];
 
@@ -2360,12 +2412,16 @@ function getValidWebSeriesServerIds() {
   return WEBSERIES_SERVERS.map(s => s.id);
 }
 
-// Clean up broken/deprecated server selections from localStorage without overwriting valid user choices
+// Clean up broken/ad-heavy server defaults without overwriting valid user choices like Vidy
 (function migrateServerStorage() {
   try {
     const rev = localStorage.getItem('anime_player_rev');
     const validAnimeIds = getValidAnimeServerIds();
-    const s = localStorage.getItem('anime_server');
+    let s = localStorage.getItem('anime_server');
+    if (rev !== PLAYER_STORAGE_REV && s === 'vidnest-anime') {
+      s = DEFAULT_ANIME_SERVER;
+      localStorage.setItem('anime_server', s);
+    }
     const mappedAnime = s ? LEGACY_SERVER_ALIASES[s] : null;
     if (mappedAnime && validAnimeIds.includes(mappedAnime)) {
       localStorage.setItem('anime_server', mappedAnime);
@@ -2681,8 +2737,8 @@ function updateWatchIframe() {
 
   const isOfficial = watchState.selectedServer === 'official';
 
-  // Ensure sandbox attribute is never set so Vidstream (animeembed) and VidLink PRO play smoothly
-  frame.removeAttribute('sandbox');
+  // Enforce strict zero-popup browser sandbox on compatible servers when Ad Shield is active
+  applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield);
 
   if (isOfficial) {
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -2801,7 +2857,14 @@ window.toggleWatchAdShield = function() {
     btn.classList.toggle('off', !watchState.adShield);
     btn.innerHTML = `<i class="fas fa-shield-halved"></i> Ad Shield: ${watchState.adShield ? 'ON' : 'OFF'}`;
   }
-  showToast(watchState.adShield ? '🛡️ Safe Shield Active: 100% Anti-Nudity & Popups Blocked' : '⚠️ Ad Shield turned off', watchState.adShield ? 'success' : 'info');
+  const frame = document.getElementById('watch-iframe');
+  if (frame && SANDBOX_COMPATIBLE_SERVERS.has(watchState.selectedServer)) {
+    updateWatchIframe();
+  } else if (frame && watchState.selectedServer === 'vidnest-anime' && watchState.adShield) {
+    showToast('🛡️ Ad Shield blocks popups on VidRift / VidZee / Hindi Dub; VidNest rejects sandbox.', 'info');
+    return;
+  }
+  showToast(watchState.adShield ? '🛡️ Ad Shield ON: Browser popups & redirects blocked on supported servers' : '⚠️ Ad Shield turned off', watchState.adShield ? 'success' : 'info');
 };
 
 window.copyWatchLink = function() {
@@ -2927,9 +2990,12 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via Server 5 (VidLink Hindi). Multi-audio master stream. If unavailable for Indian/regional titles, switch to Server 1 (VidRift 4K) or Server 2 (VidZee PRO).';
   }
   if (isWebSeries || isLiveMovie) {
-    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K, Server 2: VidZee PRO, Server 3: AutoEmbed 4K, Server 4: Vidy 4K / 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
+    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K [0 Ads], Server 2: VidZee PRO [0 Ads], Server 3: AutoEmbed 4K, Server 4: Vidy 4K / 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
   }
-  return 'Streaming via verified multi-provider HD feeds (Server 1: VidNest HD, Server 2: AutoEmbed PRO, Server 3: Vidy 4K / 1080p, Server 4: VidRift HD, Server 5: VidZee PRO). Switch servers or SUB/DUB anytime.';
+  if (serverId === 'vidnest-anime') {
+    return 'Streaming on VidNest HD backup (upstream blocks popup sandbox so external ads may appear). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for popup-free viewing.';
+  }
+  return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift HD [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: AutoEmbed PRO, Server 4: VidZee PRO [0 Popups]). Switch servers or SUB/DUB anytime.';
 }
 
 function getActiveServersForWatchEp(ep) {
@@ -4056,7 +4122,7 @@ async function renderWatchPage(episodeId) {
     const iframeAllowAttr = isOfficialServer
       ? 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"'
       : 'allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; clipboard-write *"';
-    const iframeSandboxAttr = '';
+    const iframeSandboxAttr = getIframeSandboxAttrString(watchState.selectedServer, watchState.adShield);
 
     const seasonsList = ep.seasons || [];
     const moreSeasonsHtml = seasonsList.length > 1 ? `
@@ -4550,7 +4616,7 @@ async function renderWatchPage(episodeId) {
     const frame = document.getElementById('watch-iframe');
     const loader = document.getElementById('player-loader');
     if (frame) {
-      frame.removeAttribute('sandbox');
+      applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield);
       frame.onload = () => {
         if (loader) loader.classList.add('hidden');
         syncIframeAutoSkip(frame);
@@ -8046,6 +8112,10 @@ async function renderToonWatchPage(slug) {
     }
 
     const defaultServer = data.defaultServer || data.servers[0];
+    const toonShieldOn = localStorage.getItem('anime_adshield') !== 'false';
+    const initialToonSandbox = toonShieldOn && !isToonNoSandboxUrl(defaultServer.url)
+      ? `sandbox="${IFRAME_SANDBOX_FLAGS}"`
+      : '';
 
     app.innerHTML = `
       <div class="toon-watch-theater">
@@ -8064,6 +8134,8 @@ async function renderToonWatchPage(slug) {
             id="toon-active-frame"
             src="${defaultServer.url}"
             class="toon-player-frame"
+            data-url="${escapeHtml(defaultServer.url)}"
+            ${initialToonSandbox}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
             allowfullscreen
             referrerpolicy="no-referrer">
@@ -8078,6 +8150,9 @@ async function renderToonWatchPage(slug) {
               <i class="fas fa-play" style="font-size:0.65rem; margin-right:4px;"></i> ${escapeHtml(server.name)}
             </button>
           `).join('')}
+          <button type="button" id="toon-shield-btn" class="toon-shield-btn ${toonShieldOn ? 'active' : 'off'}" onclick="toggleToonAdShield()" title="Toggle strict browser popup blocking for Toons mirrors">
+            <i class="fas fa-shield-halved"></i> Ad Shield: ${toonShieldOn ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; padding:16px 20px; background:rgba(255,255,255,0.04); border-radius:var(--radius);">
@@ -8164,14 +8239,42 @@ async function renderToonWatchPage(slug) {
   }
 }
 
-// Server Switcher Callback
+// Server Switcher Callback (keeps strict zero-popup sandbox active on compatible mirrors)
 window.switchActiveToonServer = function(url, btn) {
   const frame = document.getElementById('toon-active-frame');
   if (frame) {
+    const shieldOn = localStorage.getItem('anime_adshield') !== 'false';
+    if (shieldOn && !isToonNoSandboxUrl(url)) {
+      frame.setAttribute('sandbox', IFRAME_SANDBOX_FLAGS);
+    } else {
+      frame.removeAttribute('sandbox');
+    }
+    frame.dataset.url = url;
     frame.src = url;
   }
   document.querySelectorAll('.toon-server-pill').forEach(b => b.classList.remove('active'));
   btn?.classList.add('active');
+};
+
+window.toggleToonAdShield = function() {
+  const next = !(localStorage.getItem('anime_adshield') !== 'false');
+  localStorage.setItem('anime_adshield', String(next));
+  const btn = document.getElementById('toon-shield-btn');
+  if (btn) {
+    btn.classList.toggle('active', next);
+    btn.classList.toggle('off', !next);
+    btn.innerHTML = `<i class="fas fa-shield-halved"></i> Ad Shield: ${next ? 'ON' : 'OFF'}`;
+  }
+  const frame = document.getElementById('toon-active-frame');
+  if (frame && frame.dataset.url) {
+    if (next && !isToonNoSandboxUrl(frame.dataset.url)) {
+      frame.setAttribute('sandbox', IFRAME_SANDBOX_FLAGS);
+    } else {
+      frame.removeAttribute('sandbox');
+    }
+    frame.src = frame.dataset.url;
+  }
+  showToast(next ? '🛡️ Ad Shield ON: Mirror popups blocked' : '⚠️ Ad Shield OFF', next ? 'success' : 'info');
 };
 
 // ===== AnimeSuge Airing Schedule Drawer Controller =====

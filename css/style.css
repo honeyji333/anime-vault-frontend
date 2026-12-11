@@ -9224,4 +9224,31 @@ a[href*="chaturbate"] {
   }
 }
 
+/* Vault Toons Ad Shield Pill & Watch-Mode Speech Suppression */
+.toon-shield-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  transition: all 0.16s ease;
+}
+
+.toon-shield-btn.off {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+body.is-watching-video .ai-pet-speech-bubble {
+  display: none !important;
+}
+
 
