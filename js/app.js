@@ -554,7 +554,7 @@ const TOONS_MAX_HINDI_EPS = {
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
 const DEFAULT_ANIME_SERVER = 'two-embed';
 const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
-const PLAYER_STORAGE_REV = '20261211-v9';
+const PLAYER_STORAGE_REV = '20261214-v10';
 const IFRAME_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
 // Verified servers whose players operate cleanly inside sandbox without allow-popups (blocks 100% of ad tabs)
 const SANDBOX_COMPATIBLE_SERVERS = new Set([
@@ -612,16 +612,16 @@ function getWatchQualityOption(qualityId) {
 function getServerQualityCapability(serverId, ep) {
   const hasTmdb = Boolean(ep?.tmdb_id || ep?.anime_slug === 'one-piece' || ep?.anime_slug === 'solo-leveling' || ep?.anime_slug === 'black-clover-season-2');
   const caps = {
-    'vidlink-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'Exposes 2160p / 1080p / 720p / 480p in the player Quality menu when supported upstream.' : 'Streams up to 1080p Full HD (no TMDB 4K feed for this title).' },
-    'vidy-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'In 4K mode, opens Vidy 2160p/1080p Quality selector inside the player.' : 'Streams up to 1080p Full HD upstream.' },
-    'vidnest-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream with Dialogue Subtitles.' },
-    'two-embed': { maxLabel: '720p-1080p', supports2160p: false, note: 'Titan/Lyra upstream streams up to 720p/1080p HD.' },
-    'vidzee-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream.' },
-    'hindi-toons': { maxLabel: '1080p HD', supports2160p: false, note: 'Vault Toons Hindi Dub mirrors stream up to 1080p HD.' },
-    'autoembed-direct': { maxLabel: '2160p 4K', supports2160p: true, note: 'Exposes 2160p / 1080p / 720p / 480p inside the player Quality menu when available upstream.' },
-    'vidy-tv': { maxLabel: '2160p 4K', supports2160p: true, note: 'Exposes 2160p / 1080p / 720p / 480p inside Vidy Quality menu when available upstream.' },
-    'vidrift-tv': { maxLabel: '720p-1080p', supports2160p: false, note: 'Titan/Lyra upstream streams up to 720p/1080p HD.' },
-    'vidzee-tv': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream.' },
+    'vidlink-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'VidLink 4K PRO exposes 2160p / 1080p / 720p Quality options (upstream blocks iframe sandbox and may open 1 tab).' : 'Streams up to 1080p Full HD via Vidy backup.' },
+    'vidy-anime': { maxLabel: hasTmdb ? '2160p 4K' : '1080p FHD', supports2160p: hasTmdb, note: hasTmdb ? 'In 4K mode, opens Vidy 2160p/1080p Quality selector inside the player with 0 popups.' : 'Streams up to 1080p Full HD upstream with 0 popups.' },
+    'vidnest-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Backup stream up to 1080p Full HD (upstream may trigger popups).' },
+    'two-embed': { maxLabel: '720p-1080p', supports2160p: false, note: 'VidRift Titan/Lyra streams up to 720p/1080p HD inside zero-popup sandbox.' },
+    'vidzee-anime': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream inside zero-popup sandbox.' },
+    'hindi-toons': { maxLabel: '1080p HD', supports2160p: false, note: 'Vault Toons Hindi Dub mirrors stream up to 1080p HD inside popup sandbox.' },
+    'autoembed-direct': { maxLabel: '2160p 4K', supports2160p: true, note: 'VidLink 4K PRO exposes 2160p / 1080p / 720p inside player Quality menu (upstream blocks iframe sandbox).' },
+    'vidy-tv': { maxLabel: '2160p 4K', supports2160p: true, note: 'Exposes 2160p / 1080p / 720p / 480p inside Vidy Quality menu with 0 popups.' },
+    'vidrift-tv': { maxLabel: '720p-1080p', supports2160p: false, note: 'VidRift Titan/Lyra upstream streams up to 720p/1080p HD inside zero-popup sandbox.' },
+    'vidzee-tv': { maxLabel: '1080p FHD', supports2160p: false, note: 'Streams up to 1080p Full HD upstream inside zero-popup sandbox.' },
     'hindi-multi-uhd': { maxLabel: '1080p-4K', supports2160p: false, note: 'VidLink Multi-Audio streams up to 1080p/4K depending on upstream track.' },
     official: { maxLabel: '1080p HD', supports2160p: false, note: 'Official partner video quality is controlled by the publisher.' }
   };
@@ -702,29 +702,30 @@ const ANIME_SERVERS = [
   {
     id: 'vidy-anime',
     name: 'Vidy 4K / 1080p',
-    badge: '2160p / HD',
-    provider: 'Vidy Direct (2160p 4K on TMDB / 1080p SUB-DUB)',
+    badge: '2160p · 0 ADS',
+    provider: 'Vidy Direct (2160p 4K on TMDB / 1080p SUB-DUB, 0 Popups)',
     audio: ['sub', 'dub'],
     build: buildVidyUrl
   },
   {
     id: 'vidlink-anime',
-    name: 'AutoEmbed PRO',
+    name: 'VidLink 4K PRO',
     badge: '4K · 2160p',
-    provider: 'AutoEmbed Multi-CDN (2160p 4K / Hindi / Multi-Server)',
+    provider: 'VidLink Multi-CDN (2160p 4K / Hindi / Multi-Server)',
     audio: ['sub', 'dub', 'hindi'],
     build: (ctx) => {
-      const { tmdbId, episode, tmdbEpisode, season, isMovie, audio } = ctx;
+      const { tmdbId, episode, tmdbEpisode, season, isMovie, audio, animeSlug } = ctx;
+      const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : (audio === 'sub' ? '&multi=true' : '');
       if (isMovie && tmdbId) {
-        if (audio === 'hindi') {
-          return `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false&multi=true&lang=hi`;
-        }
-        return `https://player.autoembed.me/embed/movie/${tmdbId}`;
+        return `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
       }
-      if (tmdbId) {
-        return `https://player.autoembed.me/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}/`;
+      if (tmdbId && animeSlug !== 'one-piece' && animeSlug !== 'naruto-shippuden') {
+        const isSoloS2 = animeSlug === 'solo-leveling-season-2' || animeSlug === 'solo-leveling-season-2-arise-from-the-shadow';
+        const vidlinkSeason = isSoloS2 ? 1 : (season || 1);
+        const vidlinkEp = isSoloS2 ? (Number(episode) || 1) + 12 : (tmdbEpisode || episode);
+        return `https://vidlink.pro/tv/${tmdbId}/${vidlinkSeason}/${vidlinkEp}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
       }
-      return buildVidnestUrl(ctx);
+      return buildVidyUrl(ctx);
     }
   },
   {
@@ -741,7 +742,7 @@ const ANIME_SERVERS = [
       if (tmdbId) {
         return `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
       }
-      return buildVidnestUrl(ctx);
+      return buildVidyUrl(ctx);
     }
   },
   {
@@ -754,12 +755,12 @@ const ANIME_SERVERS = [
   }
 ];
 
-// Web Series & Movies TMDB streaming providers (Verified Fast Working Servers First)
+// Web Series & Movies TMDB streaming providers (Verified 0-Popup Working Servers First)
 const WEBSERIES_SERVERS = [
   {
     id: 'vidrift-tv',
     name: 'Server 1 (VidRift 4K)',
-    badge: 'FAST 4K',
+    badge: 'FAST · 0 ADS',
     provider: 'VidRift Titan/Lyra Global HD (All Movies & Web Series)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
@@ -768,37 +769,42 @@ const WEBSERIES_SERVERS = [
         : `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`
   },
   {
-    id: 'vidzee-tv',
-    name: 'Server 2 (VidZee PRO)',
-    badge: 'SUBS PRO',
-    provider: 'VidZee Multi-Subtitle & Regional HD Stream',
-    audio: ['sub', 'dub', 'hindi'],
-    build: ({ tmdbId, season, episode, isMovie }) =>
-      isMovie
-        ? `https://player.vidzee.wtf/embed/movie/${tmdbId}`
-        : `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season}/${episode}`
-  },
-  {
-    id: 'autoembed-direct',
-    name: 'Server 3 (AutoEmbed 4K)',
-    badge: '4K · 2160p',
-    provider: 'AutoEmbed Multi-Server (2160p 4K / Hindi / Sub)',
-    audio: ['sub', 'dub', 'hindi'],
-    build: ({ tmdbId, season, episode, isMovie }) =>
-      isMovie
-        ? `https://player.autoembed.me/embed/movie/${tmdbId}`
-        : `https://player.autoembed.me/embed/tv/${tmdbId}/${season}/${episode}/`
-  },
-  {
     id: 'vidy-tv',
-    name: 'Server 4 (Vidy 4K / 1080p)',
-    badge: '2160p / HD',
-    provider: 'Vidy Direct (2160p 4K / 1080p Zero Ads)',
+    name: 'Server 2 (Vidy 4K / 1080p)',
+    badge: '2160p · 0 ADS',
+    provider: 'Vidy Direct (2160p 4K / 1080p Zero Popups)',
     audio: ['sub', 'dub', 'hindi'],
     build: ({ tmdbId, season, episode, isMovie }) =>
       isMovie
         ? `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6&autoplay=true`
         : `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=8B5CF6&autoplay=true`
+  },
+  {
+    id: 'autoembed-direct',
+    name: 'Server 3 (VidLink 4K PRO)',
+    badge: '4K · 2160p',
+    provider: 'VidLink Multi-Server (2160p 4K / Hindi / Sub)',
+    audio: ['sub', 'dub', 'hindi'],
+    build: ({ tmdbId, season, episode, isMovie, audio, isKapilShow }) => {
+      if (isKapilShow) {
+        return `https://embed.vidrift.net/embed/tv/${tmdbId}/${season}/${episode}`;
+      }
+      const langParam = audio === 'hindi' ? '&multi=true&lang=hi' : (audio === 'sub' ? '&multi=true' : '');
+      return isMovie
+        ? `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`
+        : `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
+    }
+  },
+  {
+    id: 'vidzee-tv',
+    name: 'Server 4 (VidZee PRO)',
+    badge: '0-POPUP BACKUP',
+    provider: 'VidZee Multi-Subtitle & Regional HD Backup',
+    audio: ['sub', 'dub', 'hindi'],
+    build: ({ tmdbId, season, episode, isMovie }) =>
+      isMovie
+        ? `https://player.vidzee.wtf/embed/movie/${tmdbId}`
+        : `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season}/${episode}`
   },
   {
     id: 'hindi-multi-uhd',
@@ -2996,15 +3002,15 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via Vault Toons Hindi Dub mirrors. If a mirror does not load, click another mirror bar at top of player or switch to VidNest HD for Japanese/English.';
   }
   if (serverId === 'hindi-multi-uhd') {
-    return 'Streaming via Server 5 (VidLink Hindi). Multi-audio master stream. If unavailable for Indian/regional titles, switch to Server 1 (VidRift 4K) or Server 2 (VidZee PRO).';
+    return 'Streaming via Server 5 (VidLink Hindi). Multi-audio master stream. If unavailable for Indian/regional titles, switch to Server 1 (VidRift 4K) or Server 4 (VidZee PRO).';
   }
   if (isWebSeries || isLiveMovie) {
-    return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift 4K [0 Ads], Server 2: VidZee PRO [0 Ads], Server 3: AutoEmbed 4K, Server 4: Vidy 4K / 1080p, Server 5: VidLink Hindi). Switch servers anytime.';
+    return 'Streaming via HD/4K feeds (Server 1: VidRift 4K [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: VidLink 4K PRO, Server 4: VidZee PRO, Server 5: VidLink Hindi). Switch servers anytime.';
   }
   if (serverId === 'vidnest-anime') {
     return 'Streaming on VidNest HD backup (upstream blocks popup sandbox and can have brief HLS segment gaps in some Dub episodes like Ep 500 at 8:30–8:35). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for gap-free, popup-free playback.';
   }
-  return 'Streaming via verified multi-provider HD feeds (Server 1: VidRift HD [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: AutoEmbed PRO, Server 4: VidZee PRO [0 Popups]). Switch servers or SUB/DUB anytime.';
+  return 'Streaming via HD/4K feeds (Server 1: VidRift HD [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: VidLink 4K PRO, Server 4: VidZee PRO). Switch servers or SUB/DUB anytime.';
 }
 
 function getActiveServersForWatchEp(ep) {
@@ -3038,7 +3044,7 @@ function getActiveServersForWatchEp(ep) {
 function getPreferred4kServerId(ep) {
   const { list, isWebSeriesOrLive } = getActiveServersForWatchEp(ep);
   if (isWebSeriesOrLive) {
-    return list.some(s => s.id === 'autoembed-direct') ? 'autoembed-direct' : 'vidy-tv';
+    return list.some(s => s.id === 'vidy-tv') ? 'vidy-tv' : 'autoembed-direct';
   }
   if (ep?.tmdb_id || ep?.anime_slug === 'one-piece' || ep?.anime_slug === 'solo-leveling') {
     return list.some(s => s.id === 'vidy-anime') ? 'vidy-anime' : 'vidlink-anime';
@@ -5721,12 +5727,12 @@ const PET_PRESETS = {
 };
 
 const PET_SPEECH_LINES = [
-  "Need an anime recommendation? ✨",
-  "Click me! I know what to binge next 🔥",
-  "One Piece or Death Note? Ask me! ⚔️",
-  "Looking for Hindi Dubbed anime? 🇮🇳",
-  "Want a mind-bending thriller movie? 🧠",
-  "Bored? Let's find your next favorite anime! 🍿"
+  "Need a movie, anime or drama pick? ✨",
+  "Click me for hype + high-rated picks! 🔥",
+  "Want cartoons, anime or Bollywood? 🍿",
+  "Ask me for Hindi Dubbed hits! 🇮🇳",
+  "Mind-bending thriller or comedy night? 🧠",
+  "Not sure what to binge? Let's pick! 🎬"
 ];
 
 let petSpeechTimer = null;
@@ -5814,17 +5820,140 @@ function initPetCompanion() {
 // VAULTAI: ADVANCED ANIME & MOVIE AI ASSISTANT CLIENT ENGINE
 // ============================================================
 const AI_DEFAULT_PROMPTS = [
-  { label: '🧠 Mind-Bending Thriller', prompt: 'Suggest me a mind-bending psychological thriller anime with great plot twists.' },
-  { label: '🇰🇷 Romantic K-Drama', prompt: 'Recommend the best romantic K-Dramas like Queen of Tears or Crash Landing on You.' },
-  { label: '🇨🇳 Top C-Dramas', prompt: 'What are the most popular Chinese dramas available like Hidden Love or Falling Into Your Smile?' },
-  { label: '🇮🇳 Hindi Dubbed Anime', prompt: 'What are the best action anime available in Hindi Dub on AnimeVault?' },
-  { label: '🎬 Iconic Anime Movie', prompt: 'Recommend a breathtaking anime movie for tonight like Your Name or Spirited Away.' },
-  { label: '🍿 Top Bollywood Hits', prompt: 'Recommend top rated Bollywood blockbuster movies to watch with family or friends.' },
-  { label: '📺 Binge-Worthy Series', prompt: 'Suggest an intense, gripping crime or sci-fi web series to binge this weekend.' },
-  { label: '🌸 Feel-Good Romance', prompt: 'Suggest a heartwarming romantic anime that will make me smile.' }
+  { label: '🔥 Peak Hype (All Formats)', prompt: 'Suggest top movies, anime, web-series, cartoons and dramas with great ratings and hype right now.' },
+  { label: '🇮🇳 Hindi Anime & Cartoons', prompt: 'Recommend awesome Hindi Dubbed anime and nostalgic cartoons to binge.' },
+  { label: '🧠 Mind-Bending Thrillers', prompt: 'Give me high-rated psychological thriller anime, movies, or web series with crazy twists.' },
+  { label: '🍿 Blockbuster Movies', prompt: 'Suggest top-rated Bollywood and Hollywood movies with huge hype.' },
+  { label: '📺 Binge Web Series', prompt: 'Recommend gripping web series (Indian & global) worth bingeing tonight.' },
+  { label: '🇰🇷 Trending K/C-Dramas', prompt: 'Suggest the highest-rated K-Dramas and C-Dramas everyone is hyped about.' },
+  { label: '🧒 Fun Cartoons', prompt: 'Suggest fun high-rated cartoons or nostalgic shows like Ben 10, Beyblade, or Doraemon.' },
+  { label: '🎲 Surprise Me (Different)', prompt: 'Surprise me with a fresh mix across movies, anime, series, and dramas — give me something different.' }
 ];
 
 let aiChatMessages = [];
+window._vaultAiInteractionId = null;
+window._vaultAiTurnCount = 0;
+window._vaultAiPendingImage = null;
+window._vaultAiDismissedContext = false;
+
+function formatAiRecType(item) {
+  const cat = String(item?.category || '').toLowerCase();
+  const type = String(item?.type || '').toLowerCase();
+  if (cat === 'cartoon' || type === 'cartoon') return 'Cartoon';
+  if (cat === 'kdrama') return 'K-Drama';
+  if (cat === 'cdrama') return 'C-Drama';
+  if (cat === 'series') return 'Web Series';
+  if (cat === 'anime' && type === 'tv') return 'Anime';
+  return displayAnimeType(item);
+}
+
+function getAiPageContext() {
+  if (window._vaultAiDismissedContext) return null;
+  const path = window.location.pathname || '';
+  if (path.startsWith('/watch/') && watchState?.ep) {
+    return {
+      page: 'watch',
+      slug: watchState.ep.anime_slug || '',
+      title: watchState.ep.anime_title || watchState.ep.title || '',
+      type: watchState.ep.anime_type || '',
+      category: watchState.ep.category || '',
+      episodeNumber: watchState.ep.number || null,
+      episodeTitle: watchState.ep.title || ''
+    };
+  }
+  return null;
+}
+
+function updateAiContextBanner() {
+  const banner = document.getElementById('ai-context-banner');
+  if (!banner) return;
+  const ctx = getAiPageContext();
+  if (!ctx || !ctx.title) {
+    banner.style.display = 'none';
+    banner.innerHTML = '';
+    return;
+  }
+  const epLabel = ctx.episodeNumber ? ` · Ep ${ctx.episodeNumber}` : '';
+  banner.style.display = 'flex';
+  banner.innerHTML = `
+    <span class="ai-context-banner-text">
+      <i class="fas fa-tv"></i>
+      <span>Watching <strong>${escapeHtml(ctx.title)}${escapeHtml(epLabel)}</strong> (Spoiler-safe mode)</span>
+    </span>
+    <button type="button" class="ai-context-clear" onclick="window._vaultAiDismissedContext=true; updateAiContextBanner();" title="Ignore current page context"><i class="fas fa-xmark"></i></button>
+  `;
+}
+
+function collectRecentAiRecommendedSlugs() {
+  const slugs = [];
+  for (let i = aiChatMessages.length - 1; i >= 0 && slugs.length < 18; i--) {
+    const recs = aiChatMessages[i]?.recommendations;
+    if (!Array.isArray(recs)) continue;
+    for (const r of recs) {
+      if (r?.slug && !slugs.includes(r.slug)) slugs.push(r.slug);
+    }
+  }
+  return slugs;
+}
+
+async function refreshAiStatusBadge() {
+  try {
+    const res = await api('/ai/status');
+    const badge = document.getElementById('ai-model-badge');
+    if (badge && res?.data) {
+      const configured = Boolean(res.data.geminiConfigured);
+      badge.textContent = configured ? 'GEMINI 4' : 'SMART PICKER';
+      badge.classList.toggle('ai-tag-fallback', !configured);
+      badge.title = res.data.provider || 'VaultAI Recommender';
+    }
+  } catch (_) {}
+}
+
+window.triggerAiImageUpload = function() {
+  document.getElementById('ai-image-input')?.click();
+};
+
+window.clearAiImageUpload = function() {
+  window._vaultAiPendingImage = null;
+  const input = document.getElementById('ai-image-input');
+  if (input) input.value = '';
+  const preview = document.getElementById('ai-image-preview');
+  if (preview) {
+    preview.style.display = 'none';
+    preview.innerHTML = '';
+  }
+};
+
+window.handleAiImageSelected = function(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    showToast('Please choose an image smaller than 8 MB.', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || '');
+    window._vaultAiPendingImage = {
+      name: file.name,
+      mimeType: file.type || 'image/jpeg',
+      data: dataUrl
+    };
+    const preview = document.getElementById('ai-image-preview');
+    if (preview) {
+      preview.style.display = 'flex';
+      preview.innerHTML = `
+        <img src="${dataUrl}" alt="Selected scene">
+        <div class="ai-image-preview-meta">
+          <strong style="font-size:0.78rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(file.name)}</strong>
+          <span style="font-size:0.7rem;color:#cbd5e1;">Ready to send with your question</span>
+        </div>
+        <button type="button" class="ai-context-clear" onclick="clearAiImageUpload()" aria-label="Remove image"><i class="fas fa-xmark"></i></button>
+      `;
+    }
+  };
+  reader.readAsDataURL(file);
+};
 
 function loadAiChatHistory() {
   try {
@@ -5888,8 +6017,8 @@ function renderAiChatBody() {
 
   if (aiChatMessages.length === 0) {
     const greeting = currentUser 
-      ? `Hey **${currentUser.username}**! 👋 I'm **VaultAI**, your personal Otaku & Movie genius 🤖✨\nI know your taste, current watchlist, and can recommend the perfect anime, blockbuster movies, or web series for you!\nWhat are you in the mood for today?`
-      : `Hey there! 👋 I'm **VaultAI**, your personal Otaku & Movie genius 🤖✨\nTell me what you're in the mood for, your favorite shows, or pick a mood chip below to start!`;
+      ? `Hey **${currentUser.username}**! Tell me what vibe you want — **Movies, Anime, Web Series, Cartoons, or K/C-Dramas** — and I'll pick bangers ranked by **rating, genres, and real hype**.\nWhat are we watching tonight?`
+      : `Hey! Think of me as your binge buddy 👋\nAsk for **Movies, Anime, Web Series, Cartoons, or K/C-Dramas** (or ask for *"peak hype across all formats"*), and I'll curate fresh picks by **rating, genres & hype**.`;
     
     aiChatMessages.push({
       role: 'bot',
@@ -5910,23 +6039,26 @@ function renderAiChatBody() {
 
     const recsHtml = (msg.recommendations && msg.recommendations.length > 0) ? `
       <div class="ai-rec-carousel">
-        ${msg.recommendations.map(item => `
-          <div class="ai-rec-card" onclick="closeAiChat(); navigateTo('${item.watch_url}');">
+        ${msg.recommendations.map(item => {
+          const genresText = Array.isArray(item.genres) && item.genres.length > 0 ? item.genres.slice(0, 2).join(' · ') : '';
+          const subMeta = genresText || (item.episodes_count ? `${item.episodes_count} eps` : (item.duration || 'Watch HD'));
+          return `
+          <div class="ai-rec-card" onclick="closeAiChat(); navigateTo('${escapeHtml(item.watch_url)}');">
             <div class="ai-rec-thumb-wrap">
-              <img src="${item.cover_image}" alt="${item.title}" class="ai-rec-thumb" loading="lazy" onerror="this.src='/images/placeholder.svg'">
-              <span class="ai-rec-badge">${displayAnimeType(item)}</span>
+              <img src="${escapeHtml(item.cover_image || '/images/placeholder.svg')}" alt="${escapeHtml(item.title)}" class="ai-rec-thumb" loading="lazy" onerror="this.src='/images/placeholder.svg'">
+              <span class="ai-rec-badge">${escapeHtml(formatAiRecType(item))}</span>
               ${item.has_hindi_dub ? `<span class="ai-rec-hindi-badge"><i class="fas fa-flag"></i> HINDI</span>` : ''}
-              <span class="ai-rec-rating"><i class="fas fa-star"></i> ${item.rating?.toFixed(1) || '8.5'}</span>
+              <span class="ai-rec-rating"><i class="fas fa-star"></i> ${Number(item.rating || 8.4).toFixed(1)}</span>
             </div>
             <div class="ai-rec-info">
-              <div class="ai-rec-title" title="${item.title}">${item.title}</div>
-              <div class="ai-rec-meta">${item.release_year || '2024'} · ${item.episodes_count ? `${item.episodes_count} eps` : (item.duration || 'Movie')}</div>
-              <button class="ai-rec-watch-btn" onclick="event.stopPropagation(); closeAiChat(); navigateTo('${item.watch_url}');">
+              <div class="ai-rec-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+              <div class="ai-rec-meta">${escapeHtml(subMeta)}${item.release_year ? ` · ${item.release_year}` : ''}</div>
+              <button class="ai-rec-watch-btn" onclick="event.stopPropagation(); closeAiChat(); navigateTo('${escapeHtml(item.watch_url)}');">
                 <i class="fas fa-play"></i> Watch Now
               </button>
             </div>
           </div>
-        `).join('')}
+        `; }).join('')}
       </div>
     ` : '';
 
@@ -5946,11 +6078,14 @@ function renderAiChatBody() {
 
 window.openAiChat = function(initialPrompt = null) {
   loadAiChatHistory();
+  window._vaultAiDismissedContext = false;
   const overlay = document.getElementById('ai-drawer-overlay');
   const drawer = document.getElementById('ai-drawer');
   if (overlay) overlay.classList.add('active');
   if (drawer) drawer.classList.add('active');
 
+  updateAiContextBanner();
+  refreshAiStatusBadge();
   renderAiChatBody();
   renderAiQuickChips();
 
@@ -5983,10 +6118,13 @@ window.toggleAiChat = function() {
 
 window.resetAiChat = function() {
   aiChatMessages = [];
+  window._vaultAiInteractionId = null;
+  window._vaultAiTurnCount = 0;
+  clearAiImageUpload();
   localStorage.removeItem('anime_ai_chat_history');
   renderAiChatBody();
   renderAiQuickChips();
-  showToast('Chat history cleared', 'info');
+  showToast('Started a fresh VaultAI session', 'info');
 };
 
 window.sendAiQuickPrompt = function(promptText) {
@@ -6008,15 +6146,20 @@ async function sendAiMessage(userText) {
   if (!body) return;
 
   const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const pendingImage = window._vaultAiPendingImage;
+  const excludeSlugs = collectRecentAiRecommendedSlugs();
+  const pageContext = getAiPageContext();
+  window._vaultAiTurnCount = (window._vaultAiTurnCount || 0) + 1;
 
   // Add user message
   aiChatMessages.push({
     role: 'user',
-    text: userText,
+    text: pendingImage ? `${userText}\n[Attached image: ${pendingImage.name}]` : userText,
     time: nowTime
   });
   saveAiChatHistory();
   renderAiChatBody();
+  if (pendingImage) clearAiImageUpload();
 
   // Show typing indicator
   const typingEl = document.createElement('div');
@@ -6026,7 +6169,7 @@ async function sendAiMessage(userText) {
     <span class="ai-typing-dot"></span>
     <span class="ai-typing-dot"></span>
     <span class="ai-typing-dot"></span>
-    <span style="font-size:0.75rem;color:var(--text-muted);margin-left:6px;font-weight:600;">VaultAI is thinking...</span>
+    <span style="font-size:0.75rem;color:var(--text-muted);margin-left:6px;font-weight:600;">VaultAI is picking for you...</span>
   `;
   body.appendChild(typingEl);
   body.scrollTop = body.scrollHeight;
@@ -6034,13 +6177,24 @@ async function sendAiMessage(userText) {
   try {
     const res = await api('/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: userText })
+      body: JSON.stringify({
+        message: userText,
+        image: pendingImage ? { data: pendingImage.data, mimeType: pendingImage.mimeType } : null,
+        previousInteractionId: window._vaultAiInteractionId,
+        pageContext,
+        excludeSlugs,
+        turnCount: window._vaultAiTurnCount
+      })
     });
 
     const typing = document.getElementById('ai-active-typing');
     if (typing) typing.remove();
 
-    const botReply = res.data?.reply || 'Here are some recommendations for you:';
+    if (res.data?.interactionId) {
+      window._vaultAiInteractionId = res.data.interactionId;
+    }
+
+    const botReply = res.data?.reply || 'Here are a few picks tailored for you:';
     const recs = res.data?.recommendations || [];
     const followups = res.data?.followups || [];
 
