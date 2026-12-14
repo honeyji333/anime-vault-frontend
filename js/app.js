@@ -6110,6 +6110,12 @@ window.closeAiChat = function() {
   if (drawer) drawer.classList.remove('active');
 };
 
+window.openVisualFinder = function() {
+  openAiChat();
+  triggerAiImageUpload();
+  showToast('Drop, paste, or upload any scene screenshot for Visual Scene Finder', 'info');
+};
+
 window.toggleAiChat = function() {
   const drawer = document.getElementById('ai-drawer');
   if (drawer && drawer.classList.contains('active')) {
