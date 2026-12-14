@@ -1309,10 +1309,13 @@ async function renderHomePage() {
       top10Container.innerHTML = trending.data.slice(0, 10).map((a, i) => renderTop10Card(a, i + 1)).join('');
     }
 
-    // Trending grid
+    // Trending grid (distinct from Hero Top 6 when >= 18 daily items are returned)
     const trendingGrid = document.getElementById('trending-grid');
     if (trendingGrid) {
-      trendingGrid.innerHTML = trending.data.map(renderAnimeCard).join('');
+      const popularAnimeList = trending.data.length >= 18
+        ? trending.data.slice(6, 18)
+        : trending.data.slice(0, 12);
+      trendingGrid.innerHTML = popularAnimeList.map(renderAnimeCard).join('');
     }
 
     // Hindi Dubbed Anime grid (Naruto, Dragon Ball, Demon Slayer, Jujutsu Kaisen, etc.)
