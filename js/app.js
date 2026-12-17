@@ -565,20 +565,27 @@ const SANDBOX_COMPATIBLE_SERVERS = new Set([
   'hindi-toons'
 ]);
 const TOON_NO_SANDBOX_HOSTS = ['cloudy.upns.one'];
+// Hosts whose own anti-embed script errors out ("Iframe Sandbox Detected") if ANY sandbox attribute is present
+const SANDBOX_FORBIDDEN_HOSTS = ['vidy.st', 'vidlink.pro', 'vidnest.fun', ...TOON_NO_SANDBOX_HOSTS];
 
 function isToonNoSandboxUrl(url) {
   const u = String(url || '').toLowerCase();
   return TOON_NO_SANDBOX_HOSTS.some(h => u.includes(h));
 }
 
-function getIframeSandboxAttrString(serverId, adShieldOn) {
-  if (!adShieldOn || !SANDBOX_COMPATIBLE_SERVERS.has(serverId)) return '';
+function isSandboxForbiddenUrl(url) {
+  const u = String(url || '').toLowerCase();
+  return SANDBOX_FORBIDDEN_HOSTS.some(h => u.includes(h));
+}
+
+function getIframeSandboxAttrString(serverId, adShieldOn, url = '') {
+  if (!adShieldOn || !SANDBOX_COMPATIBLE_SERVERS.has(serverId) || isSandboxForbiddenUrl(url)) return '';
   return `sandbox="${IFRAME_SANDBOX_FLAGS}"`;
 }
 
-function applyIframeSandboxPolicy(frame, serverId, adShieldOn) {
+function applyIframeSandboxPolicy(frame, serverId, adShieldOn, url = '') {
   if (!frame) return;
-  if (adShieldOn && SANDBOX_COMPATIBLE_SERVERS.has(serverId)) {
+  if (adShieldOn && SANDBOX_COMPATIBLE_SERVERS.has(serverId) && !isSandboxForbiddenUrl(url)) {
     frame.setAttribute('sandbox', IFRAME_SANDBOX_FLAGS);
   } else {
     frame.removeAttribute('sandbox');
@@ -737,11 +744,11 @@ const ANIME_SERVERS = [
     provider: 'VidZee Multi-Subtitle Backup CDN',
     audio: ['sub', 'dub'],
     build: (ctx) => {
-      const { tmdbId, episode, tmdbEpisode, season, isMovie } = ctx;
+      const { tmdbId, episode, tmdbEpisode, season, isMovie, animeSlug } = ctx;
       if (isMovie && tmdbId) {
         return `https://player.vidzee.wtf/embed/movie/${tmdbId}`;
       }
-      if (tmdbId) {
+      if (tmdbId && animeSlug !== 'one-piece' && animeSlug !== 'naruto-shippuden') {
         return `https://player.vidzee.wtf/embed/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}`;
       }
       return buildVidyUrl(ctx);
@@ -2731,7 +2738,8 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
   }
 
   // Resume playback from exact timestamp where user left off (AniSurge-style)
-  if (startTime && Number(startTime) > 5) {
+  // Note: vidnest.fun/anime/.../sub rejects query params (breaks track parsing); use postMessage seek instead.
+  if (startTime && Number(startTime) > 5 && !url.includes('vidnest.fun')) {
     const s = Math.floor(Number(startTime));
     if (url.includes('youtube') || url.includes('youtu.be')) {
       url += `&start=${s}`;
@@ -2791,8 +2799,8 @@ function updateWatchIframe() {
 
   const isOfficial = watchState.selectedServer === 'official';
 
-  // Enforce strict zero-popup browser sandbox on compatible servers when Ad Shield is active
-  applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield);
+  // Enforce strict zero-popup browser sandbox on compatible servers when Ad Shield is active (strip if fallback host rejects sandbox)
+  applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield, url);
 
   if (isOfficial) {
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -4180,7 +4188,7 @@ async function renderWatchPage(episodeId) {
     const iframeAllowAttr = isOfficialServer
       ? 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"'
       : 'allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; clipboard-write *"';
-    const iframeSandboxAttr = getIframeSandboxAttrString(watchState.selectedServer, watchState.adShield);
+    const iframeSandboxAttr = getIframeSandboxAttrString(watchState.selectedServer, watchState.adShield, streamUrl);
 
     const seasonsList = ep.seasons || [];
     const moreSeasonsHtml = seasonsList.length > 1 ? `
@@ -4667,14 +4675,16 @@ async function renderWatchPage(episodeId) {
       dispatchPlayerSeek(0);
       const frame = document.getElementById('watch-iframe');
       if (frame) {
-        frame.src = buildStreamUrl(ep, watchState.selectedServer, watchState.audio, 0);
+        const restartUrl = buildStreamUrl(ep, watchState.selectedServer, watchState.audio, 0);
+        applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield, restartUrl);
+        frame.src = restartUrl;
       }
     };
 
     const frame = document.getElementById('watch-iframe');
     const loader = document.getElementById('player-loader');
     if (frame) {
-      applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield);
+      applyIframeSandboxPolicy(frame, watchState.selectedServer, watchState.adShield, streamUrl);
       frame.onload = () => {
         if (loader) loader.classList.add('hidden');
         syncIframeAutoSkip(frame);
