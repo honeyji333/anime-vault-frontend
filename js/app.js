@@ -554,7 +554,7 @@ const TOONS_MAX_HINDI_EPS = {
 // ===== STREAMING PROVIDERS REGISTRY (MULTI-SERVER ULTRA ARCHITECTURE) =====
 const DEFAULT_ANIME_SERVER = 'two-embed';
 const DEFAULT_WEBSERIES_SERVER = 'vidrift-tv';
-const PLAYER_STORAGE_REV = '20261214-v10';
+const PLAYER_STORAGE_REV = '20261217-v11';
 const IFRAME_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
 // Verified servers whose players operate cleanly inside sandbox without allow-popups (blocks 100% of ad tabs)
 const SANDBOX_COMPATIBLE_SERVERS = new Set([
@@ -628,16 +628,21 @@ function getServerQualityCapability(serverId, ep) {
   return caps[serverId] || { maxLabel: '1080p HD', supports2160p: false, note: 'Resolution is determined by upstream server.' };
 }
 
-function buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio, quality }) {
+function buildVidyUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) {
   if (isMovie && tmdbId) {
     return `https://www.vidy.st/movie/${tmdbId}?color=8B5CF6`;
   }
-  if ((quality === '2160p' && tmdbId) || (!anilistId && !malId && tmdbId)) {
+  // Anime feeds on /anime/{anilistId}/{ep} deliver exact episodes with English subtitles ON;
+  // /tv/ streams lack anime subtitle tracks or stall on long-running series like One Piece.
+  if (anilistId || malId) {
+    const id = anilistId || malId || 21;
+    const dubParam = audio === 'dub' ? '&dub=true' : '';
+    return `https://www.vidy.st/anime/${id}/${episode}?color=8B5CF6${dubParam}`;
+  }
+  if (tmdbId) {
     return `https://www.vidy.st/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}?color=8B5CF6&autoplay=true`;
   }
-  const id = anilistId || malId || 21;
-  const dubParam = audio === 'dub' ? '&dub=true' : '';
-  return `https://www.vidy.st/anime/${id}/${episode}?color=8B5CF6${dubParam}`;
+  return `https://www.vidy.st/anime/21/${episode}?color=8B5CF6`;
 }
 
 function buildVidnestUrl({ anilistId, malId, tmdbId, episode, tmdbEpisode, season, isMovie, audio }) {
@@ -720,10 +725,7 @@ const ANIME_SERVERS = [
         return `https://vidlink.pro/movie/${tmdbId}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
       }
       if (tmdbId && animeSlug !== 'one-piece' && animeSlug !== 'naruto-shippuden') {
-        const isSoloS2 = animeSlug === 'solo-leveling-season-2' || animeSlug === 'solo-leveling-season-2-arise-from-the-shadow';
-        const vidlinkSeason = isSoloS2 ? 1 : (season || 1);
-        const vidlinkEp = isSoloS2 ? (Number(episode) || 1) + 12 : (tmdbEpisode || episode);
-        return `https://vidlink.pro/tv/${tmdbId}/${vidlinkSeason}/${vidlinkEp}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
+        return `https://vidlink.pro/tv/${tmdbId}/${season || 1}/${tmdbEpisode || episode}?primaryColor=8b5cf6&secondaryColor=10b981&iconColor=8b5cf6&autoplay=false${langParam}`;
       }
       return buildVidyUrl(ctx);
     }
@@ -2436,7 +2438,7 @@ function getValidWebSeriesServerIds() {
     const rev = localStorage.getItem('anime_player_rev');
     const validAnimeIds = getValidAnimeServerIds();
     let s = localStorage.getItem('anime_server');
-    if (rev !== PLAYER_STORAGE_REV && s === 'vidnest-anime') {
+    if (rev !== PLAYER_STORAGE_REV && (s === 'vidnest-anime' || s === 'vidlink-anime')) {
       s = DEFAULT_ANIME_SERVER;
       localStorage.setItem('anime_server', s);
     }
@@ -2498,18 +2500,46 @@ let watchState = {
 
 // Shared TMDB multi-season episode counts for continuous long-running anime
 const MULTI_SEASON_TMDB_COUNTS = [
-  { slugs: ['one-piece'], tmdbId: 37854, counts: [61, 16, 14, 39, 13, 52, 33, 35, 73, 45, 26, 14, 101, 58, 62, 50, 56, 55, 74, 14, 197, 67, 25], clampLast: true },
-  { slugs: ['naruto', 'naruto-classic'], tmdbId: 46260, counts: [52, 52, 54, 62], clampLast: true },
-  { slugs: ['naruto-shippuden'], tmdbId: 31910, counts: [32, 21, 18, 17, 24, 31, 8, 24, 21, 25, 21, 33, 20, 25, 28, 13, 11, 21, 20, 87], clampLast: true },
-  { slugs: ['bleach', 'bleach-classic'], tmdbId: 30984, counts: [20, 21, 22, 28, 18, 22, 20, 16, 17, 16, 7, 17, 36, 51, 24, 24] },
+  // TMDB numbers episodes continuously (absolute: true) across seasons for these series:
+  { slugs: ['one-piece'], tmdbId: 37854, counts: [61, 16, 14, 39, 13, 52, 33, 35, 73, 45, 26, 14, 101, 58, 62, 50, 56, 55, 74, 14, 197, 67, 25], absolute: true, clampLast: true },
+  { slugs: ['naruto', 'naruto-classic'], tmdbId: 46260, counts: [52, 52, 54, 62], absolute: true, clampLast: true },
+  { slugs: ['naruto-shippuden'], tmdbId: 31910, counts: [32, 21, 18, 17, 24, 31, 8, 24, 21, 25, 21, 33, 20, 25, 28, 13, 11, 21, 20, 87], absolute: true, clampLast: true },
+  { slugs: ['hunter-x-hunter', 'hunter-x-hunter-2011'], tmdbId: 46298, counts: [62, 74, 12], absolute: true, clampLast: true },
+  // TMDB numbers episodes relative to each season (1..N) for these series:
+  { slugs: ['bleach', 'bleach-classic'], tmdbId: 30984, counts: [366, 50] },
+  { slugs: ['black-clover'], tmdbId: 73223, counts: [170, 26] },
+  { slugs: ['jujutsu-kaisen'], tmdbId: 95479, counts: [59], clampLast: true },
+  { slugs: ['solo-leveling'], tmdbId: 127532, counts: [25], clampLast: true },
+  { slugs: ['demon-slayer', 'demon-slayer-kimetsu-no-yaiba'], tmdbId: 85937, counts: [26, 7, 11, 11, 8] },
+  { slugs: ['dandadan', 'dan-da-dan'], tmdbId: 240411, counts: [24], clampLast: true },
+  { slugs: ['tokyo-revengers'], tmdbId: 105009, counts: [63], clampLast: true },
+  { slugs: ['the-apothecary-diaries'], tmdbId: 220542, counts: [60], clampLast: true },
   { slugs: ['dragon-ball-z'], tmdbId: 12971, counts: [39, 35, 33, 32, 26, 29, 25, 34, 38] },
-  { slugs: ['hunter-x-hunter', 'hunter-x-hunter-2011'], tmdbId: 46298, counts: [26, 12, 20, 17, 61, 12] },
   { slugs: ['my-hero-academia'], tmdbId: 65930, counts: [13, 25, 25, 25, 25, 25, 21] },
-  { slugs: ['demon-slayer-kimetsu-no-yaiba'], tmdbId: 85937, counts: [26, 18, 11, 8] },
-  { slugs: ['jujutsu-kaisen'], tmdbId: 95479, counts: [24, 23] },
-  { slugs: ['black-clover'], tmdbId: 73223, counts: [51, 51, 52, 16] },
-  { slugs: ['attack-on-titan'], tmdbId: 1429, counts: [25, 12, 22, 30] }
+  { slugs: ['attack-on-titan'], tmdbId: 1429, counts: [25, 12, 22, 30] },
+  { slugs: ['haikyuu'], tmdbId: 60863, counts: [25, 25, 10, 25] },
+  { slugs: ['vinland-saga'], tmdbId: 88803, counts: [24, 24] },
+  { slugs: ['code-geass'], tmdbId: 31724, counts: [25, 25] },
+  { slugs: ['food-wars'], tmdbId: 62273, counts: [24, 13, 24, 12, 13] },
+  { slugs: ['mob-psycho-100'], tmdbId: 67075, counts: [12, 13, 12] },
+  { slugs: ['baki-hanma'], tmdbId: 129600, counts: [12, 27] },
+  { slugs: ['initial-d-1st-stage'], tmdbId: 40424, counts: [26, 13, 24, 14, 4] },
+  { slugs: ['fairy-tail'], tmdbId: 46261, counts: [48, 48, 54, 25, 51, 39, 12, 51] }
 ];
+
+// Standalone sequel catalog rows whose TMDB episodes reside under a parent TMDB show season + offset
+const SEQUEL_ANIME_TMDB_OVERRIDES = {
+  'solo-leveling-season-2': { tmdbId: 127532, season: 1, epOffset: 12 },
+  'solo-leveling-season-2-arise-from-the-shadow': { tmdbId: 127532, season: 1, epOffset: 12 },
+  'bleach-tybw': { tmdbId: 30984, season: 2, epOffset: 0 },
+  'bleach-tybw-part-3': { tmdbId: 30984, season: 2, epOffset: 26 },
+  'bleach-thousand-year-blood-war-the-separation': { tmdbId: 30984, season: 2, epOffset: 13 },
+  'bleach-thousand-year-blood-war-the-calamity': { tmdbId: 30984, season: 2, epOffset: 40 },
+  'vinland-saga-season-2': { tmdbId: 88803, season: 2, epOffset: 0 },
+  'attack-on-titan-season-3': { tmdbId: 1429, season: 3, epOffset: 0 },
+  'attack-on-titan-season-3-part-2': { tmdbId: 1429, season: 3, epOffset: 12 },
+  'black-clover-season-2': { tmdbId: 73223, anilistId: 97940, malId: 34572, season: 1, epOffset: 51 }
+};
 
 function findMultiSeasonEntry(animeSlug, tmdbId) {
   return MULTI_SEASON_TMDB_COUNTS.find(
@@ -2542,26 +2572,29 @@ function formatProgressTime(sec) {
   return `${remM}:${String(remS).padStart(2, '0')}`;
 }
 
-// Universal continuous multi-season episode calculator for TMDB providers (VidLink, 2Embed)
+// Universal continuous multi-season episode calculator for TMDB providers (VidRift, VidLink, VidZee)
 function getTmdbSeasonAndEpisode(animeSlug, absoluteEpNum, tmdbId, epSeasonNum, epInSeason) {
   const ep = Number(absoluteEpNum) || 1;
+  const sequelOverride = SEQUEL_ANIME_TMDB_OVERRIDES[animeSlug];
+  if (sequelOverride) {
+    return { season: sequelOverride.season, episode: ep + (sequelOverride.epOffset || 0) };
+  }
+
   const multiEntry = findMultiSeasonEntry(animeSlug, tmdbId);
   if (multiEntry) {
     let accum = 0;
     for (let s = 0; s < multiEntry.counts.length; s++) {
       if (ep <= accum + multiEntry.counts[s]) {
-        return { season: s + 1, episode: ep - accum };
+        return { season: s + 1, episode: multiEntry.absolute ? ep : ep - accum };
       }
       accum += multiEntry.counts[s];
     }
     if (multiEntry.clampLast) {
-      return { season: multiEntry.counts.length, episode: Math.max(1, ep - accum) };
+      return {
+        season: multiEntry.counts.length,
+        episode: multiEntry.absolute ? ep : Math.max(1, ep - accum)
+      };
     }
-  }
-
-  // Solo Leveling Season 2 (TMDB 127532): Season 2
-  if (animeSlug === 'solo-leveling-season-2' || animeSlug === 'solo-leveling-season-2-arise-from-the-shadow') {
-    return { season: 2, episode: ep };
   }
 
   // Default: Use DB metadata if available, otherwise season 1
@@ -2631,32 +2664,34 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
       if (ep.anime_slug === 'solo-leveling' && (!tmdbId || Number(tmdbId) === 205424)) {
         tmdbId = 127532;
       }
-      let epNum = ep.number || 1;
+      const rawEpNum = ep.number || 1;
+      let epNum = rawEpNum;
       const animeTitle = ep.anime_title || '';
 
       // Multi-season continuous mapper for Fairy Tail (Episodes 1-328 across Series 1, Series 2, and Final Season)
       if (ep.anime_slug === 'fairy-tail') {
-        if (epNum > 277) {
+        if (rawEpNum > 277) {
           anilistId = 99749; // Fairy Tail Final Season (2018)
           malId = 35972;
-          epNum = epNum - 277;
-        } else if (epNum > 175) {
+          epNum = rawEpNum - 277;
+        } else if (rawEpNum > 175) {
           anilistId = 20626; // Fairy Tail Series 2 (2014)
           malId = 22043;
-          epNum = epNum - 175;
+          epNum = rawEpNum - 175;
         } else {
           anilistId = 6702;  // Fairy Tail Series 1 (2009)
           malId = 6702;
         }
       }
 
-      // Multi-season continuous mapper for Black Clover Season 2 (Episodes 52-102 of Black Clover)
-      if (ep.anime_slug === 'black-clover-season-2') {
-        anilistId = 97940;
-        malId = 34572;
-        tmdbId = 73223;
-        epNum = 51 + epNum;
+      // Multi-season & standalone sequel overrides (Bleach TYBW, Solo Leveling S2, AOT S3, Black Clover S2)
+      const seqCfg = SEQUEL_ANIME_TMDB_OVERRIDES[ep.anime_slug];
+      if (seqCfg) {
+        if (seqCfg.tmdbId) tmdbId = seqCfg.tmdbId;
+        if (seqCfg.anilistId) anilistId = seqCfg.anilistId;
+        if (seqCfg.malId) malId = seqCfg.malId;
       }
+      if (ep.anime_slug === 'bleach') tmdbId = tmdbId || 30984;
 
       const s = ANIME_SERVERS.find(item => item.id === serverId) || ANIME_SERVERS[0];
       const isMovie = ep.anime_type === 'Movie';
@@ -2666,17 +2701,18 @@ function buildStreamUrl(ep, serverId, audio, startTime = 0) {
       } else if (anilistId || tmdbId || malId) {
         const { season: tmdbSeason, episode: tmdbEpisode } = getTmdbSeasonAndEpisode(
           ep.anime_slug,
-          epNum,
+          rawEpNum,
           tmdbId,
           ep.season_number,
           ep.episode_in_season
         );
+        const absEpisode = ep.anime_slug === 'black-clover-season-2' ? 51 + epNum : epNum;
 
         url = s.build({
           anilistId,
           malId,
           tmdbId,
-          episode: epNum,
+          episode: absEpisode,
           tmdbEpisode: tmdbEpisode || epNum,
           season: tmdbSeason || 1,
           audio,
@@ -3011,9 +3047,9 @@ function buildServerNoticeText(serverId, ep, isWebSeries, isLiveMovie) {
     return 'Streaming via HD/4K feeds (Server 1: VidRift 4K [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: VidLink 4K PRO, Server 4: VidZee PRO, Server 5: VidLink Hindi). Switch servers anytime.';
   }
   if (serverId === 'vidnest-anime') {
-    return 'Streaming on VidNest HD backup (upstream blocks popup sandbox and can have brief HLS segment gaps in some Dub episodes like Ep 500 at 8:30–8:35). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for gap-free, popup-free playback.';
+    return 'Streaming on VidNest HD backup (upstream blocks popup sandbox and starts CC off — click CC inside player if needed). Switch to Server 1 (VidRift HD) or Server 2 (Vidy 4K / 1080p) for auto English subtitles and 0 popups.';
   }
-  return 'Streaming via HD/4K feeds (Server 1: VidRift HD [0 Popups], Server 2: Vidy 4K / 1080p [0 Ads], Server 3: VidLink 4K PRO, Server 4: VidZee PRO). Switch servers or SUB/DUB anytime.';
+  return 'Server 1 (VidRift HD) & Server 2 (Vidy) enable English subtitles automatically with 0 popups. On Server 3 (VidLink 4K PRO) or Server 4 (VidZee PRO), click the CC icon inside the player if subtitles start hidden.';
 }
 
 function getActiveServersForWatchEp(ep) {
@@ -3049,8 +3085,12 @@ function getPreferred4kServerId(ep) {
   if (isWebSeriesOrLive) {
     return list.some(s => s.id === 'vidy-tv') ? 'vidy-tv' : 'autoembed-direct';
   }
-  if (ep?.tmdb_id || ep?.anime_slug === 'one-piece' || ep?.anime_slug === 'solo-leveling') {
-    return list.some(s => s.id === 'vidy-anime') ? 'vidy-anime' : 'vidlink-anime';
+  const slug = ep?.anime_slug || '';
+  if (ep?.tmdb_id && slug !== 'one-piece' && slug !== 'naruto-shippuden') {
+    return list.some(s => s.id === 'vidlink-anime') ? 'vidlink-anime' : 'vidy-anime';
+  }
+  if (ep?.anilist_id || slug === 'one-piece') {
+    return list.some(s => s.id === 'vidy-anime') ? 'vidy-anime' : 'two-embed';
   }
   return null;
 }
